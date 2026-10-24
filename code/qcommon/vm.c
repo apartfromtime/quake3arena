@@ -898,23 +898,30 @@ VM_LogSyscalls(int *args)
 }
 
 #ifdef _M_X64
-void VM_PrepareInterpreter(vm_t *vm, vmHeader_t *header) {}
-int	VM_CallInterpreted(vm_t *vm, int *args) { return 0; }
+#ifndef DLL_ONLY			// bk010215 - for DLL_ONLY dedicated servers/builds w/o VM
+
 int
 VM_CallCompiled(vm_t *vm, int *args)
 {
 	return(0);
 }
 
-void VM_Compile(vm_t *vm, vmHeader_t *header) {}
-#endif
-
-#ifdef oDLL_ONLY			// bk010215 - for DLL_ONLY dedicated servers/builds w/o VM
-int
-VM_CallCompiled(vm_t *vm, int *args)
-{
-	return(0);
-}
-
-void VM_Compile( vm_t *vm, vmHeader_t *header ) {}
 #endif // DLL_ONLY
+
+void
+VM_Compile(vm_t *vm, vmHeader_t *header) {}
+
+#else
+
+#ifndef DLL_ONLY			// bk010215 - for DLL_ONLY dedicated servers/builds w/o VM
+int
+VM_CallCompiled(vm_t *vm, int *args)
+{
+	return(0);
+}
+
+void
+VM_Compile( vm_t *vm, vmHeader_t *header ) {}
+
+#endif // DLL_ONLY
+#endif //  _M_X64
