@@ -701,7 +701,6 @@ int Com_RealTime(qtime_t *qtime) {
 	return t;
 }
 
-
 /*
 ==============================================================================
 
@@ -907,7 +906,7 @@ void *Z_TagMallocDebug( int size, int tag, char *label, char *file, int line ) {
 void *Z_TagMalloc( int size, int tag ) {
 #endif
 	int		extra, allocSize;
-	memblock_t	*start, *rover, *new, *base;
+	memblock_t	*start, *rover, *mem, *base;
 	memzone_t *zone;
 
 	if (!tag) {
@@ -956,14 +955,14 @@ void *Z_TagMalloc( int size, int tag ) {
 	extra = base->size - size;
 	if (extra > MINFRAGMENT) {
 		// there will be a free fragment after the allocated block
-		new = (memblock_t *) ((byte *)base + size );
-		new->size = extra;
-		new->tag = 0;			// free block
-		new->prev = base;
-		new->id = ZONEID;
-		new->next = base->next;
-		new->next->prev = new;
-		base->next = new;
+		mem = (memblock_t *) ((byte *)base + size );
+		mem->size = extra;
+		mem->tag = 0;			// free block
+		mem->prev = base;
+		mem->id = ZONEID;
+		mem->next = base->next;
+		mem->next->prev = mem;
+		base->next = mem;
 		base->size = size;
 	}
 	

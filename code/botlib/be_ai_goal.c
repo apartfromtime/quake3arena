@@ -564,7 +564,7 @@ void BotInitLevelItems(void)
 		//ic->iteminfo[i].modelindex = AAS_IndexFromModel(ic->iteminfo[i].model);
 		if (!ic->iteminfo[i].modelindex)
 		{
-			Log_Write("item %s has modelindex 0", ic->iteminfo[i].classname);
+			Log_Write("item %s has modelindex 0\r\n", ic->iteminfo[i].classname);
 		} //end if
 	} //end for
 
@@ -1118,7 +1118,7 @@ void BotUpdateEntityItems(void)
 										li->goalorigin);
 					} //end if
 #ifdef DEBUG
-					Log_Write("linked item %s to an entity", ic->iteminfo[li->iteminfo].classname);
+					Log_Write("linked item %s to an entity\r\n", ic->iteminfo[li->iteminfo].classname);
 #endif //DEBUG
 					break;
 				} //end if
