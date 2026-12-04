@@ -384,6 +384,29 @@ static long FS_HashFileName( const char *fname, int hashSize ) {
 	return hash;
 }
 
+/*
+================
+FS_IsValidDirname
+Prevent directory traversal and special characters
+================
+*/
+static qboolean
+FS_IsValidDirname(const char *dirname)
+{
+	if (!dirname || dirname[0] == '\0') {
+		return qfalse;
+	}
+	// Block path traversal attempts
+	if (strstr(dirname, "..") || strstr(dirname, "::")) {
+		return qfalse;
+	}
+	// Block wildcards
+	if (strchr(dirname, '*') || strchr(dirname, '?')) {
+		return qfalse;
+	}
+	return qtrue;
+}
+
 static fileHandle_t	FS_HandleForFile(void) {
 	int		i;
 
@@ -397,8 +420,9 @@ static fileHandle_t	FS_HandleForFile(void) {
 }
 
 static FILE	*FS_FileForHandle( fileHandle_t f ) {
-	if ( f < 0 || f > MAX_FILE_HANDLES ) {
-		Com_Error( ERR_DROP, "FS_FileForHandle: out of reange" );
+	// Properly bounds check the file handle
+	if ( f <= 0 || f >= MAX_FILE_HANDLES ) {
+		Com_Error( ERR_DROP, "FS_FileForHandle: out of range [%d >= %d]", f, MAX_FILE_HANDLES );
 	}
 	if (fsh[f].zipFile == qtrue) {
 		Com_Error( ERR_DROP, "FS_FileForHandle: can't get FILE on zip file" );
@@ -406,7 +430,7 @@ static FILE	*FS_FileForHandle( fileHandle_t f ) {
 	if ( ! fsh[f].handleFiles.file.o ) {
 		Com_Error( ERR_DROP, "FS_FileForHandle: NULL" );
 	}
-	
+
 	return fsh[f].handleFiles.file.o;
 }
 
@@ -494,8 +518,7 @@ static qboolean FS_CreatePath (char *OSPath) {
 	char	*ofs;
 	
 	// make absolutely sure that it can't back up the path
-	// FIXME: is c: allowed???
-	if ( strstr( OSPath, ".." ) || strstr( OSPath, "::" ) ) {
+	if (!FS_IsValidDirname(OSPath)) {
 		Com_Printf( "WARNING: refusing to create relative path \"%s\"\n", OSPath );
 		return qtrue;
 	}
@@ -1051,7 +1074,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 	// make absolutely sure that it can't back up the path.
 	// The searchpaths do guarantee that something will always
 	// be prepended, so we don't need to worry about "c:" or "//limbo" 
-	if ( strstr( filename, ".." ) || strstr( filename, "::" ) ) {
+	if (!FS_IsValidDirname(filename)) {
 		*file = 0;
 		return -1;
 	}
@@ -1450,7 +1473,7 @@ int	FS_FileIsInPAK(const char *filename, int *pChecksum ) {
 	// make absolutely sure that it can't back up the path.
 	// The searchpaths do guarantee that something will always
 	// be prepended, so we don't need to worry about "c:" or "//limbo" 
-	if ( strstr( filename, ".." ) || strstr( filename, "::" ) ) {
+	if (!FS_IsValidDirname(filename)) {
 		return -1;
 	}
 
@@ -1734,7 +1757,8 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename )
 	Q_strncpyz( pack->pakBasename, basename, sizeof( pack->pakBasename ) );
 
 	// strip .pk3 if needed
-	if ( strlen( pack->pakBasename ) > 4 && !Q_stricmp( pack->pakBasename + strlen( pack->pakBasename ) - 4, ".pk3" ) ) {
+	if ( strlen( pack->pakBasename ) > 4 &&
+		!Q_stricmp( pack->pakBasename + strlen( pack->pakBasename ) - 4, ".pk3" ) ) {
 		pack->pakBasename[strlen( pack->pakBasename ) - 4] = 0;
 	}
 
@@ -1744,7 +1768,8 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename )
 
 	for (i = 0; i < gi.number_entry; i++)
 	{
-		err = unzGetCurrentFileInfo(uf, &file_info, filename_inzip, sizeof(filename_inzip), NULL, 0, NULL, 0);
+		err = unzGetCurrentFileInfo(uf, &file_info, filename_inzip,
+			sizeof(filename_inzip), NULL, 0, NULL, 0);
 		if (err != UNZ_OK) {
 			break;
 		}
@@ -1754,7 +1779,12 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename )
 		Q_strlwr( filename_inzip );
 		hash = FS_HashFileName(filename_inzip, pack->hashSize);
 		buildBuffer[i].name = namePtr;
-		strcpy( buildBuffer[i].name, filename_inzip );
+		// Verify namePtr doesn't exceed allocated buffer before copying
+		if (namePtr + strlen(filename_inzip) + 1 > ((char*)buildBuffer) +
+			((gi.number_entry * sizeof(fileInPack_t)) + len)) {
+			Com_Error(ERR_DROP, "FS_LoadZipFile: filename buffer overflow");
+		}
+		Q_strncpyz(buildBuffer[i].name, filename_inzip, strlen(filename_inzip) + 1);
 		namePtr += strlen(filename_inzip) + 1;
 		// store the file position in the zip
 		unzGetCurrentFileInfoPosition(uf, &buildBuffer[i].pos);
@@ -1765,7 +1795,8 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename )
 	}
 
 	pack->checksum = Com_BlockChecksum( fs_headerLongs, 4 * fs_numHeaderLongs );
-	pack->pure_checksum = Com_BlockChecksumKey( fs_headerLongs, 4 * fs_numHeaderLongs, LittleLong(fs_checksumFeed) );
+	pack->pure_checksum = Com_BlockChecksumKey( fs_headerLongs, 4 * fs_numHeaderLongs,
+		LittleLong(fs_checksumFeed) );
 	pack->checksum = LittleLong( pack->checksum );
 	pack->pure_checksum = LittleLong( pack->pure_checksum );
 
@@ -1801,7 +1832,12 @@ static int FS_ReturnPath( const char *zname, char *zpath, int *depth ) {
 		}
 		at++;
 	}
-	strcpy(zpath, zname);
+	// Validate zname doesn't exceed buffer before copying
+	if (strlen(zname) >= MAX_ZPATH) {
+		Com_Printf("FS_ReturnPath: Path too long: %s\n", zname);
+		return -1;
+	}
+	Q_strncpyz(zpath, zname, MAX_ZPATH);
 	zpath[len] = 0;
 	*depth = newdep;
 
@@ -2020,7 +2056,7 @@ int	FS_GetFileList(  const char *path, const char *extension, char *listbuf, int
 	for (i =0; i < nFiles; i++) {
 		nLen = Q_strlen(pFiles[i]) + 1;
 		if (nTotal + nLen + 1 < bufsize) {
-			strcpy(listbuf, pFiles[i]);
+			Q_strncpyz(listbuf, pFiles[i], bufsize - nTotal);
 			listbuf += nLen;
 			nTotal += nLen;
 		}
@@ -2187,8 +2223,13 @@ int	FS_GetModList( char *listbuf, int bufsize ) {
         nLen = Q_strlen(name) + 1;
         // nLen is the length of the mod path
         // we need to see if there is a description available
+        // Validate mod directory name doesn't contain path traversal
+        if (!FS_IsValidDirname(name)) {
+          Com_Printf("FS_GetModList: Skipping suspicious directory: %s\n", name);
+          continue;
+        }
         descPath[0] = '\0';
-        strcpy(descPath, name);
+        Q_strncpyz(descPath, name, sizeof(descPath) - 16);
         strcat(descPath, "/description.txt");
         nDescLen = FS_SV_FOpenFileRead( descPath, &descHandle );
         if ( nDescLen > 0 && descHandle) {
@@ -2201,14 +2242,14 @@ int	FS_GetModList( char *listbuf, int bufsize ) {
           }
           FS_FCloseFile(descHandle);
         } else {
-          strcpy(descPath, name);
+          Q_strncpyz(descPath, name, sizeof(descPath));
         }
         nDescLen = Q_strlen(descPath) + 1;
 
         if (nTotal + nLen + 1 + nDescLen + 1 < bufsize) {
-          strcpy(listbuf, name);
+          Q_strncpyz(listbuf, name, bufsize - nTotal);
           listbuf += nLen;
-          strcpy(listbuf, descPath);
+          Q_strncpyz(listbuf, descPath, bufsize - nTotal - nLen);
           listbuf += nDescLen;
           nTotal += nLen + nDescLen;
           nMods++;
@@ -2510,7 +2551,7 @@ static void FS_AddGameDirectory( const char *path, const char *dir ) {
 		if ( ( pak = FS_LoadZipFile( pakfile, sorted[i] ) ) == 0 )
 			continue;
 		// store the game name for downloading
-		strcpy(pak->pakGamename, dir);
+		Q_strncpyz(pak->pakGamename, dir, sizeof(pak->pakGamename));
 
 		search = Z_Malloc (sizeof(searchpath_t));
 		search->pack = pak;
@@ -3042,12 +3083,13 @@ const char *FS_ReferencedPakPureChecksums( void ) {
 	numPaks = 0;
 	for (nFlags = FS_CGAME_REF; nFlags; nFlags = nFlags >> 1) {
 		if (nFlags & FS_GENERAL_REF) {
-			// add a delimter between must haves and general refs
-			//Q_strcat(info, sizeof(info), "@ ");
-			info[strlen(info)+1] = '\0';
-			info[strlen(info)+2] = '\0';
-			info[strlen(info)] = '@';
-			info[strlen(info)] = ' ';
+			// add a delimiter between must haves and general refs
+			int info_len = strlen(info);
+			if (info_len + 2 < sizeof(info)) {
+				info[info_len++] = '@';
+				info[info_len++] = ' ';
+				info[info_len] = '\0';
+			}
 		}
 		for ( search = fs_searchpaths ; search ; search = search->next ) {
 			// is the element a pak file and has it been referenced based on flag?
