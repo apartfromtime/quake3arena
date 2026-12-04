@@ -68,3 +68,4 @@ code/Release
 code/Release_TA
 code/x64
 code/*.exe
+.vs/
