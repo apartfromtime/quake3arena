@@ -154,17 +154,21 @@ void CMod_LoadSubmodels( lump_t *l ) {
 
 		// make a "leaf" just to hold the model's brushes and surfaces
 		out->leaf.numLeafBrushes = LittleLong( in->numBrushes );
-		indexes = Hunk_Alloc( out->leaf.numLeafBrushes * 4, h_high );
-		out->leaf.firstLeafBrush = indexes - cm.leafbrushes;
-		for ( j = 0 ; j < out->leaf.numLeafBrushes ; j++ ) {
-			indexes[j] = LittleLong( in->firstBrush ) + j;
+		if (out->leaf.numLeafBrushes) {
+			indexes = Hunk_Alloc(out->leaf.numLeafBrushes * 4, h_high);
+			out->leaf.firstLeafBrush = indexes - cm.leafbrushes;
+			for (j = 0; j < out->leaf.numLeafBrushes; j++) {
+				indexes[j] = LittleLong(in->firstBrush) + j;
+			}
 		}
 
 		out->leaf.numLeafSurfaces = LittleLong( in->numSurfaces );
-		indexes = Hunk_Alloc( out->leaf.numLeafSurfaces * 4, h_high );
-		out->leaf.firstLeafSurface = indexes - cm.leafsurfaces;
-		for ( j = 0 ; j < out->leaf.numLeafSurfaces ; j++ ) {
-			indexes[j] = LittleLong( in->firstSurface ) + j;
+		if (out->leaf.numLeafSurfaces) {
+			indexes = Hunk_Alloc(out->leaf.numLeafSurfaces * 4, h_high);
+			out->leaf.firstLeafSurface = indexes - cm.leafsurfaces;
+			for (j = 0; j < out->leaf.numLeafSurfaces; j++) {
+				indexes[j] = LittleLong(in->firstSurface) + j;
+			}
 		}
 	}
 }

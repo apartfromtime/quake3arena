@@ -1519,12 +1519,12 @@ void Com_InitHunkMemory( void ) {
 
 
 	// bk001205 - was malloc
-	s_hunkData = calloc( s_hunkTotal + 31, 1 );
-	if ( !s_hunkData ) {
+	void* VoidPtr = calloc(s_hunkTotal + 31, 1);
+	if ( !VoidPtr) {
 		Com_Error( ERR_FATAL, "Hunk data failed to allocate %i megs", s_hunkTotal / (1024*1024) );
 	}
 	// cacheline align
-	s_hunkData = (byte *) ( ( (intptr_t)s_hunkData + 31 ) & ~31 );
+	s_hunkData = (byte*)(((intptr_t)VoidPtr + 31) & ~31);
 	Hunk_Clear();
 
 	Cmd_AddCommand( "meminfo", Com_Meminfo_f );
@@ -1542,13 +1542,17 @@ void Com_InitHunkMemory( void ) {
 Hunk_MemoryRemaining
 ====================
 */
-int	Hunk_MemoryRemaining( void ) {
-	int		low, high;
+int	Hunk_MemoryRemaining(void)
+{
+	int low, high, used;
 
 	low = hunk_low.permanent > hunk_low.temp ? hunk_low.permanent : hunk_low.temp;
 	high = hunk_high.permanent > hunk_high.temp ? hunk_high.permanent : hunk_high.temp;
-
-	return s_hunkTotal - ( low + high );
+	used = low + high;
+	if (used > s_hunkTotal) {
+		used = s_hunkTotal;
+	}
+	return s_hunkTotal - used;
 }
 
 /*
@@ -1676,8 +1680,19 @@ void *Hunk_Alloc( int size, ha_pref preference ) {
 		}
 	}
 
+	if (size <= 0) {
+		Com_Error(ERR_DROP, "Hunk_Alloc: invalid size %i", size);
+	}
+
 #ifdef HUNK_DEBUG
+	if (size > INT_MAX - (31 + sizeof(hunkblock_t))) {
+		Com_Error(ERR_DROP, "Hunk_Alloc: size overflow");
+	}
 	size += sizeof(hunkblock_t);
+#else
+	if (size > INT_MAX - 31) {
+		Com_Error(ERR_DROP, "Hunk_Alloc: size overflow");
+	}
 #endif
 
 	// round to cacheline
@@ -1743,8 +1758,14 @@ void *Hunk_AllocateTempMemory( int size ) {
 	}
 
 	Hunk_SwapBanks();
-
-	size = ( (size+3)&~3 ) + sizeof( hunkHeader_t );
+	
+	if (size <= 0) {
+		Com_Error(ERR_DROP, "Hunk_AllocateTempMemory: invalid size %i", size);
+	}
+	if (size > INT_MAX - (3 + sizeof(hunkHeader_t))) {
+		Com_Error(ERR_DROP, "Hunk_Alloc: size overflow");
+	}
+	size = ((size + 3) & ~3) + sizeof(hunkHeader_t);
 
 	if ( hunk_temp->temp + hunk_permanent->permanent + size > s_hunkTotal ) {
 		Com_Error( ERR_DROP, "Hunk_AllocateTempMemory: failed on %i", size );
@@ -1785,8 +1806,7 @@ void Hunk_FreeTempMemory( void *buf ) {
 	  // this allows the config and product id files ( journal files too ) to be loaded
 	  // by the file system without redunant routines in the file system utilizing different 
 	  // memory systems
-	if ( s_hunkData == NULL )
-	{
+	if (s_hunkData == NULL) {
 		Z_Free(buf);
 		return;
 	}
@@ -1805,13 +1825,13 @@ void Hunk_FreeTempMemory( void *buf ) {
 		if ( hdr == (void *)(s_hunkData + hunk_temp->temp - hdr->size ) ) {
 			hunk_temp->temp -= hdr->size;
 		} else {
-			Com_Printf( "Hunk_FreeTempMemory: not the final block\n" );
+			Com_Error(ERR_DROP, "Hunk_FreeTempMemory: not the final block\n");
 		}
 	} else {
 		if ( hdr == (void *)(s_hunkData + s_hunkTotal - hunk_temp->temp ) ) {
 			hunk_temp->temp -= hdr->size;
 		} else {
-			Com_Printf( "Hunk_FreeTempMemory: not the final block\n" );
+			Com_Error(ERR_DROP, "Hunk_FreeTempMemory: not the final block\n");
 		}
 	}
 }
