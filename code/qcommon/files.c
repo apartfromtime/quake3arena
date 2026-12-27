@@ -49,7 +49,7 @@ The "base path" is the path to the directory holding all the game directories an
 the executable.  It defaults to ".", but can be overridden with a "+set fs_basepath c:\quake3"
 command line to allow code debugging in a different directory.  Basepath cannot
 be modified at all after startup.  Any files that are created (demos, screenshots,
-etc) will be created reletive to the base path, so base path should usually be writable.
+etc) will be created relative to the base path, so base path should usually be writable.
 
 The "cd path" is the path to an alternate hierarchy that will be searched if a file
 is not located in the base path.  A user can do a partial install that copies some
@@ -248,10 +248,9 @@ typedef struct searchpath_s {
 
 static	char		fs_gamedir[MAX_OSPATH];	// this will be a single file name with no separators
 static	cvar_t		*fs_debug;
-static	cvar_t		*fs_homepath;
 static	cvar_t		*fs_basepath;
+static	cvar_t		*fs_savepath;
 static	cvar_t		*fs_basegame;
-static	cvar_t		*fs_cdpath;
 static	cvar_t		*fs_copyfiles;
 static	cvar_t		*fs_gamedirvar;
 static	cvar_t		*fs_restrict;
@@ -306,9 +305,29 @@ static char		*fs_serverReferencedPakNames[MAX_SEARCH_PATHS];		// pk3 names
 char lastValidBase[MAX_OSPATH];
 char lastValidGame[MAX_OSPATH];
 
-// productId: This file is copyright 1999 Id Software, and may not be duplicated except during a licensed installation of the full commercial version of Quake 3:Arena
+// productId: This file is copyright 1999 Id Software, and may not be duplicated
+// except during a licensed installation of the full commercial version of
+// Quake 3:Arena
 static byte fs_scrambledProductId[152] = {
-220, 129, 255, 108, 244, 163, 171, 55, 133, 65, 199, 36, 140, 222, 53, 99, 65, 171, 175, 232, 236, 193, 210, 250, 169, 104, 231, 231, 21, 201, 170, 208, 135, 175, 130, 136, 85, 215, 71, 23, 96, 32, 96, 83, 44, 240, 219, 138, 184, 215, 73, 27, 196, 247, 55, 139, 148, 68, 78, 203, 213, 238, 139, 23, 45, 205, 118, 186, 236, 230, 231, 107, 212, 1, 10, 98, 30, 20, 116, 180, 216, 248, 166, 35, 45, 22, 215, 229, 35, 116, 250, 167, 117, 3, 57, 55, 201, 229, 218, 222, 128, 12, 141, 149, 32, 110, 168, 215, 184, 53, 31, 147, 62, 12, 138, 67, 132, 54, 125, 6, 221, 148, 140, 4, 21, 44, 198, 3, 126, 12, 100, 236, 61, 42, 44, 251, 15, 135, 14, 134, 89, 92, 177, 246, 152, 106, 124, 78, 118, 80, 28, 42
+	220, 129, 255, 108, 244, 163, 171,  55,
+	133,  65, 199,  36, 140, 222,  53,  99,
+	 65, 171, 175, 232, 236, 193, 210, 250,
+	169, 104, 231, 231,  21, 201, 170, 208,
+	135, 175, 130, 136,  85, 215,  71,  23,
+	 96,  32,  96,  83,  44, 240, 219, 138,
+	184, 215,  73,  27, 196, 247,  55, 139,
+	148,  68,  78, 203, 213, 238, 139,  23,
+	 45, 205, 118, 186, 236, 230, 231, 107,
+	212,   1,  10,  98,  30,  20, 116, 180,
+	216, 248, 166,  35,  45,  22, 215, 229,
+	 35, 116, 250, 167, 117,   3,  57,  55,
+	201, 229, 218, 222, 128,  12, 141, 149,
+	 32, 110, 168, 215, 184,  53,  31, 147,
+	 62,  12, 138,  67, 132,  54, 125,   6,
+	221, 148, 140,   4,  21,  44, 198,   3,
+	126,  12, 100, 236,  61,  42,  44, 251,
+	 15, 135,  14, 134,  89,  92, 177, 246,
+	152, 106, 124,  78, 118,  80,  28,  42
 };
 
 #ifdef FS_MISSING
@@ -607,7 +626,7 @@ qboolean FS_FileExists( const char *file )
 	FILE *f;
 	char *testpath;
 
-	testpath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, file );
+	testpath = FS_BuildOSPath( fs_basepath->string, fs_gamedir, file );
 
 	f = fopen( testpath, "rb" );
 	if (f) {
@@ -629,7 +648,7 @@ qboolean FS_SV_FileExists( const char *file )
 	FILE *f;
 	char *testpath;
 
-	testpath = FS_BuildOSPath( fs_homepath->string, file, "");
+	testpath = FS_BuildOSPath( fs_basepath->string, file, "");
 	testpath[strlen(testpath)-1] = '\0';
 
 	f = fopen( testpath, "rb" );
@@ -655,7 +674,7 @@ fileHandle_t FS_SV_FOpenFileWrite( const char *filename ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
-	ospath = FS_BuildOSPath( fs_homepath->string, filename, "" );
+	ospath = FS_BuildOSPath( fs_savepath->string, filename, "" );
 	ospath[strlen(ospath)-1] = '\0';
 
 	f = FS_HandleForFile();
@@ -684,79 +703,57 @@ fileHandle_t FS_SV_FOpenFileWrite( const char *filename ) {
 /*
 ===========
 FS_SV_FOpenFileRead
-search for a file somewhere below the home path, base path or cd path
+search for a file somewhere below the home path, base path or save path
 we search in that order, matching FS_SV_FOpenFileRead order
 ===========
 */
-int FS_SV_FOpenFileRead( const char *filename, fileHandle_t *fp ) {
-	char *ospath;
-	fileHandle_t	f = 0;
+int FS_SV_FOpenFileRead(const char* filename, fileHandle_t* fp)
+{
+	char* ospath;
+	fileHandle_t f = 0;
 
-	if ( !fs_searchpaths ) {
-		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
+	if (!fs_searchpaths) {
+		Com_Error(ERR_FATAL, "Filesystem call made without initialization\n");
 	}
 
 	f = FS_HandleForFile();
 	fsh[f].zipFile = qfalse;
 
-	Q_strncpyz( fsh[f].name, filename, sizeof( fsh[f].name ) );
+	Q_strncpyz(fsh[f].name, filename, sizeof(fsh[f].name));
 
 	// don't let sound stutter
 	S_ClearSoundBuffer();
 
-  // search homepath
-	ospath = FS_BuildOSPath( fs_homepath->string, filename, "" );
+	// search basepath
+	ospath = FS_BuildOSPath(fs_basepath->string, filename, "");
 	// remove trailing slash
-	ospath[strlen(ospath)-1] = '\0';
+	ospath[strlen(ospath) - 1] = '\0';
 
-	if ( fs_debug->integer ) {
-		Com_Printf( "FS_SV_FOpenFileRead (fs_homepath): %s\n", ospath );
+	if (fs_debug->integer) {
+		Com_Printf("FS_SV_FOpenFileRead (fs_basepath): %s\n", ospath);
 	}
 
-	fsh[f].handleFiles.file.o = fopen( ospath, "rb" );
+	fsh[f].handleFiles.file.o = fopen(ospath, "rb");
 	fsh[f].handleSync = qfalse;
-  if (!fsh[f].handleFiles.file.o)
-  {
-    // NOTE TTimo on non *nix systems, fs_homepath == fs_basepath, might want to avoid
-    if (Q_stricmp(fs_homepath->string,fs_basepath->string))
-    {
-      // search basepath
-      ospath = FS_BuildOSPath( fs_basepath->string, filename, "" );
-      ospath[strlen(ospath)-1] = '\0';
-
-      if ( fs_debug->integer )
-      {
-        Com_Printf( "FS_SV_FOpenFileRead (fs_basepath): %s\n", ospath );
-      }
-
-      fsh[f].handleFiles.file.o = fopen( ospath, "rb" );
-      fsh[f].handleSync = qfalse;
-
-      if ( !fsh[f].handleFiles.file.o )
-      {
-        f = 0;
-      }
-    }
-  }
-
 	if (!fsh[f].handleFiles.file.o) {
-    // search cd path
-    ospath = FS_BuildOSPath( fs_cdpath->string, filename, "" );
-    ospath[strlen(ospath)-1] = '\0';
+		if (Q_stricmp(fs_savepath->string, fs_basepath->string)) {
+			// search basepath
+			ospath = FS_BuildOSPath(fs_savepath->string, filename, "");
+			ospath[strlen(ospath) - 1] = '\0';
 
-    if (fs_debug->integer)
-    {
-      Com_Printf( "FS_SV_FOpenFileRead (fs_cdpath) : %s\n", ospath );
-    }
+			if (fs_debug->integer) {
+				Com_Printf("FS_SV_FOpenFileRead (fs_savepath): %s\n", ospath);
+			}
 
-	  fsh[f].handleFiles.file.o = fopen( ospath, "rb" );
-	  fsh[f].handleSync = qfalse;
+			fsh[f].handleFiles.file.o = fopen(ospath, "rb");
+			fsh[f].handleSync = qfalse;
 
-	  if( !fsh[f].handleFiles.file.o ) {
-	    f = 0;
-	  }
-  }
-  
+			if (!fsh[f].handleFiles.file.o) {
+				f = 0;
+			}
+		}
+	}
+
 	*fp = f;
 	if (f) {
 		return FS_filelength(f);
@@ -781,8 +778,8 @@ void FS_SV_Rename( const char *from, const char *to ) {
 	// don't let sound stutter
 	S_ClearSoundBuffer();
 
-	from_ospath = FS_BuildOSPath( fs_homepath->string, from, "" );
-	to_ospath = FS_BuildOSPath( fs_homepath->string, to, "" );
+	from_ospath = FS_BuildOSPath( fs_basepath->string, from, "" );
+	to_ospath = FS_BuildOSPath(fs_basepath->string, to, "" );
 	from_ospath[strlen(from_ospath)-1] = '\0';
 	to_ospath[strlen(to_ospath)-1] = '\0';
 
@@ -815,8 +812,8 @@ void FS_Rename( const char *from, const char *to ) {
 	// don't let sound stutter
 	S_ClearSoundBuffer();
 
-	from_ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, from );
-	to_ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, to );
+	from_ospath = FS_BuildOSPath( fs_basepath->string, fs_gamedir, from );
+	to_ospath = FS_BuildOSPath( fs_basepath->string, fs_gamedir, to );
 
 	if ( fs_debug->integer ) {
 		Com_Printf( "FS_Rename: %s --> %s\n", from_ospath, to_ospath );
@@ -880,7 +877,7 @@ fileHandle_t FS_FOpenFileWrite( const char *filename ) {
 	f = FS_HandleForFile();
 	fsh[f].zipFile = qfalse;
 
-	ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, filename );
+	ospath = FS_BuildOSPath( fs_savepath->string, fs_gamedir, filename );
 
 	if ( fs_debug->integer ) {
 		Com_Printf( "FS_FOpenFileWrite: %s\n", ospath );
@@ -926,7 +923,7 @@ fileHandle_t FS_FOpenFileAppend( const char *filename ) {
 	// don't let sound stutter
 	S_ClearSoundBuffer();
 
-	ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, filename );
+	ospath = FS_BuildOSPath( fs_basepath->string, fs_gamedir, filename );
 
 	if ( fs_debug->integer ) {
 		Com_Printf( "FS_FOpenFileAppend: %s\n", ospath );
@@ -1226,11 +1223,10 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 
 			// if we are getting it from the cdpath, optionally copy it
 			//  to the basepath
-			if ( fs_copyfiles->integer && !Q_stricmp( dir->path, fs_cdpath->string ) ) {
-				char	*copypath;
-
-				copypath = FS_BuildOSPath( fs_basepath->string, dir->gamedir, filename );
-				FS_CopyFile( netpath, copypath );
+			if (fs_copyfiles->integer) {
+				char* copypath =
+					FS_BuildOSPath(fs_savepath->string, dir->gamedir, filename);
+				FS_CopyFile(netpath, copypath);
 			}
 
 			return FS_filelength (*file);
@@ -2156,7 +2152,6 @@ int	FS_GetModList( char *listbuf, int bufsize ) {
   fileHandle_t descHandle;
 
   int dummy;
-  char **pFiles0 = NULL;
   char **pFiles1 = NULL;
   char **pFiles2 = NULL;
   qboolean bDrop = qfalse;
@@ -2164,12 +2159,11 @@ int	FS_GetModList( char *listbuf, int bufsize ) {
   *listbuf = 0;
   nMods = nPotential = nTotal = 0;
 
-  pFiles0 = Sys_ListFiles( fs_homepath->string, NULL, NULL, &dummy, qtrue );
   pFiles1 = Sys_ListFiles( fs_basepath->string, NULL, NULL, &dummy, qtrue );
-  pFiles2 = Sys_ListFiles( fs_cdpath->string, NULL, NULL, &dummy, qtrue );
+  pFiles2 = Sys_ListFiles( fs_savepath->string, NULL, NULL, &dummy, qtrue );
   // we searched for mods in the three paths
   // it is likely that we have duplicate names now, which we will cleanup below
-  pFiles = Sys_ConcatenateFileLists( pFiles0, pFiles1, pFiles2 );
+  pFiles = Sys_ConcatenateFileLists( NULL, pFiles1, pFiles2 );
   nPotential = Sys_CountFileList(pFiles);
 
   for ( i = 0 ; i < nPotential ; i++ ) {
@@ -2202,9 +2196,9 @@ int	FS_GetModList( char *listbuf, int bufsize ) {
       pPaks = Sys_ListFiles(path, ".pk3", NULL, &nPaks, qfalse); 
       Sys_FreeFileList( pPaks ); // we only use Sys_ListFiles to check wether .pk3 files are present
 
-      /* Try on cd path */
+      /* Try on save path */
       if( nPaks <= 0 ) {
-        path = FS_BuildOSPath( fs_cdpath->string, name, "" );
+        path = FS_BuildOSPath( fs_savepath->string, name, "" );
         nPaks = 0;
         pPaks = Sys_ListFiles( path, ".pk3", NULL, &nPaks, qfalse );
         Sys_FreeFileList( pPaks );
@@ -2213,7 +2207,7 @@ int	FS_GetModList( char *listbuf, int bufsize ) {
       /* try on home path */
       if ( nPaks <= 0 )
       {
-        path = FS_BuildOSPath( fs_homepath->string, name, "" );
+        path = FS_BuildOSPath( fs_basepath->string, name, "" );
         nPaks = 0;
         pPaks = Sys_ListFiles( path, ".pk3", NULL, &nPaks, qfalse );
         Sys_FreeFileList( pPaks );
@@ -2778,93 +2772,79 @@ static void FS_ReorderPurePaks()
 FS_Startup
 ================
 */
-static void FS_Startup( const char *gameName ) {
-        const char *homePath;
-	cvar_t	*fs;
+static void FS_Startup(const char* gameName)
+{
+	cvar_t* fs;
 
-	Com_Printf( "----- FS_Startup -----\n" );
+	Com_Printf("----- FS_Startup -----\n");
 
-	fs_debug = Cvar_Get( "fs_debug", "0", 0 );
-	fs_copyfiles = Cvar_Get( "fs_copyfiles", "0", CVAR_INIT );
-	fs_cdpath = Cvar_Get ("fs_cdpath", Sys_DefaultCDPath(), CVAR_INIT );
-	fs_basepath = Cvar_Get ("fs_basepath", Sys_DefaultInstallPath(), CVAR_INIT );
-	fs_basegame = Cvar_Get ("fs_basegame", "", CVAR_INIT );
-  homePath = Sys_DefaultHomePath();
-  if (!homePath || !homePath[0]) {
-		homePath = fs_basepath->string;
-	}
-	fs_homepath = Cvar_Get ("fs_homepath", homePath, CVAR_INIT );
-	fs_gamedirvar = Cvar_Get ("fs_game", "", CVAR_INIT|CVAR_SYSTEMINFO );
-	fs_restrict = Cvar_Get ("fs_restrict", "", CVAR_INIT );
+	fs_debug = Cvar_Get("fs_debug", "0", 0);
+	fs_copyfiles = Cvar_Get("fs_copyfiles", "0", CVAR_INIT);
+	fs_basepath = Cvar_Get("fs_basepath", Sys_DefaultInstallPath(), CVAR_INIT);
+	fs_savepath = Cvar_Get("fs_savepath", Sys_DefaultInstallPath(), CVAR_INIT);
+	fs_basegame = Cvar_Get("fs_basegame", "", CVAR_INIT);
+	fs_gamedirvar = Cvar_Get("fs_game", "", CVAR_INIT | CVAR_SYSTEMINFO);
+	fs_restrict = Cvar_Get("fs_restrict", "", CVAR_INIT);
 
 	// add search path elements in reverse priority order
-	if (fs_cdpath->string[0]) {
-		FS_AddGameDirectory( fs_cdpath->string, gameName );
+	if (fs_savepath->string[0]) {
+		FS_AddGameDirectory(fs_savepath->string, gameName);
 	}
 	if (fs_basepath->string[0]) {
-		FS_AddGameDirectory( fs_basepath->string, gameName );
+		FS_AddGameDirectory(fs_basepath->string, gameName);
 	}
-  // fs_homepath is somewhat particular to *nix systems, only add if relevant
-  // NOTE: same filtering below for mods and basegame
-	if (fs_basepath->string[0] && Q_stricmp(fs_homepath->string,fs_basepath->string)) {
-		FS_AddGameDirectory ( fs_homepath->string, gameName );
-	}
-        
+
 	// check for additional base game so mods can be based upon other mods
-	if ( fs_basegame->string[0] && !Q_stricmp( gameName, BASEGAME ) && Q_stricmp( fs_basegame->string, gameName ) ) {
-		if (fs_cdpath->string[0]) {
-			FS_AddGameDirectory(fs_cdpath->string, fs_basegame->string);
+	if (fs_basegame->string[0] && !Q_stricmp(gameName, BASEGAME) &&
+		Q_stricmp(fs_basegame->string, gameName)) {
+		if (fs_savepath->string[0]) {
+			FS_AddGameDirectory(fs_savepath->string, fs_basegame->string);
 		}
 		if (fs_basepath->string[0]) {
 			FS_AddGameDirectory(fs_basepath->string, fs_basegame->string);
 		}
-		if (fs_homepath->string[0] && Q_stricmp(fs_homepath->string,fs_basepath->string)) {
-			FS_AddGameDirectory(fs_homepath->string, fs_basegame->string);
-		}
 	}
 
 	// check for additional game folder for mods
-	if ( fs_gamedirvar->string[0] && !Q_stricmp( gameName, BASEGAME ) && Q_stricmp( fs_gamedirvar->string, gameName ) ) {
-		if (fs_cdpath->string[0]) {
-			FS_AddGameDirectory(fs_cdpath->string, fs_gamedirvar->string);
+	if (fs_gamedirvar->string[0] && !Q_stricmp(gameName, BASEGAME) &&
+		Q_stricmp(fs_gamedirvar->string, gameName)) {
+		if (fs_savepath->string[0]) {
+			FS_AddGameDirectory(fs_savepath->string, fs_gamedirvar->string);
 		}
 		if (fs_basepath->string[0]) {
 			FS_AddGameDirectory(fs_basepath->string, fs_gamedirvar->string);
 		}
-		if (fs_homepath->string[0] && Q_stricmp(fs_homepath->string,fs_basepath->string)) {
-			FS_AddGameDirectory(fs_homepath->string, fs_gamedirvar->string);
-		}
 	}
 
-	Com_ReadCDKey( "baseq3" );
-	fs = Cvar_Get ("fs_game", "", CVAR_INIT|CVAR_SYSTEMINFO );
+	Com_ReadCDKey("baseq3");
+	fs = Cvar_Get("fs_game", "", CVAR_INIT | CVAR_SYSTEMINFO);
 	if (fs && fs->string[0] != 0) {
-		Com_AppendCDKey( fs->string );
+		Com_AppendCDKey(fs->string);
 	}
 
 	// add our commands
-	Cmd_AddCommand ("path", FS_Path_f);
-	Cmd_AddCommand ("dir", FS_Dir_f );
-	Cmd_AddCommand ("fdir", FS_NewDir_f );
-	Cmd_AddCommand ("touchFile", FS_TouchFile_f );
+	Cmd_AddCommand("path", FS_Path_f);
+	Cmd_AddCommand("dir", FS_Dir_f);
+	Cmd_AddCommand("fdir", FS_NewDir_f);
+	Cmd_AddCommand("touchFile", FS_TouchFile_f);
 
 	// https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=506
 	// reorder the pure pk3 files according to server order
 	FS_ReorderPurePaks();
-	
+
 	// print the current search paths
 	FS_Path_f();
 
 	fs_gamedirvar->modified = qfalse; // We just loaded, it's not modified
 
-	Com_Printf( "----------------------\n" );
+	Com_Printf("----------------------\n");
 
 #ifdef FS_MISSING
 	if (missingFiles == NULL) {
-		missingFiles = fopen( "\\missing.txt", "ab" );
+		missingFiles = fopen("\\missing.txt", "ab");
 	}
 #endif
-	Com_Printf( "%d files in pk3 files\n", fs_packFiles );
+	Com_Printf("%d files in pk3 files\n", fs_packFiles);
 }
 
 
@@ -3286,9 +3266,8 @@ void FS_InitFilesystem( void ) {
 	// we have to specially handle this, because normal command
 	// line variable sets don't happen until after the filesystem
 	// has already been initialized
-	Com_StartupVariable( "fs_cdpath" );
 	Com_StartupVariable( "fs_basepath" );
-	Com_StartupVariable( "fs_homepath" );
+	Com_StartupVariable( "fs_savepath" );
 	Com_StartupVariable( "fs_game" );
 	Com_StartupVariable( "fs_copyfiles" );
 	Com_StartupVariable( "fs_restrict" );
