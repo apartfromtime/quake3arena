@@ -237,7 +237,7 @@
       <ProgramDataBaseFileName>.\Release/</ProgramDataBaseFileName>
       <WarningLevel>Level4</WarningLevel>
       <SuppressStartupBanner>true</SuppressStartupBanner>
-      <AdditionalIncludeDirectories>$(JPEG)\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\..\libs\jpeg6\include;</AdditionalIncludeDirectories>
     </ClCompile>
     <Lib>
       <OutputFile>.\x64\Release\renderer.lib</OutputFile>
