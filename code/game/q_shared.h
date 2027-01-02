@@ -443,17 +443,18 @@ typedef enum {
 	#define HUNK_DEBUG
 #endif
 
-typedef enum {
-	h_high,
-	h_low,
-	h_dontcare
-} ha_pref;
+typedef enum
+{
+	HT_HIGH,
+	HT_LOW,
+	HT_DONTCARE
+} HUNK_TYPE;
 
 #ifdef HUNK_DEBUG
-#define Hunk_Alloc( size, preference )				Hunk_AllocDebug(size, preference, #size, __FILE__, __LINE__)
-void *Hunk_AllocDebug( int size, ha_pref preference, char *label, char *file, int line );
+#define Hunk_Alloc( size, region )	Hunk_AllocDebug(size, region, #size, __FILE__, __LINE__)
+void* Hunk_AllocDebug(int size, HUNK_TYPE region, char* label, char* file, int line);
 #else
-void *Hunk_Alloc( int size, ha_pref preference );
+void* Hunk_Alloc(int size, HUNK_TYPE region);
 #endif
 
 #ifdef __linux__

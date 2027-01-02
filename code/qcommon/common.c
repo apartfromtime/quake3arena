@@ -1281,34 +1281,37 @@ Goals:
 #define	HUNK_MAGIC	0x89537892
 #define	HUNK_FREE_MAGIC	0x89537893
 
-typedef struct {
-	int		magic;
-	int		size;
+typedef struct
+{
+	int magic;
+	int size;
 } hunkHeader_t;
 
-typedef struct {
-	int		mark;
-	int		permanent;
-	int		temp;
-	int		tempHighwater;
+typedef struct
+{
+	int	mark;
+	int	permanent;
+	int	temp;
+	int	tempHighwater;
 } hunkUsed_t;
 
-typedef struct hunkblock_s {
+typedef struct hunkblock_s
+{
 	int size;
 	byte printed;
-	struct hunkblock_s *next;
+	struct hunkblock_s* next;
 	char *label;
 	char *file;
 	int line;
 } hunkblock_t;
 
-static	hunkblock_t *hunkblocks;
-
-static	hunkUsed_t	hunk_low, hunk_high;
-static	hunkUsed_t	*hunk_permanent, *hunk_temp;
-
-static	byte	*s_hunkData = NULL;
-static	int		s_hunkTotal;
+static hunkblock_t* s_hunkblocks;
+static hunkUsed_t s_hunk_low;
+static hunkUsed_t s_hunk_high;
+static hunkUsed_t* s_hunk_permanent = NULL;
+static hunkUsed_t* s_hunk_temp = NULL;
+static byte* s_hunkData = NULL;
+static int s_hunkTotal;
 
 static	int		s_zoneTotal;
 static	int		s_smallZoneTotal;
@@ -1375,27 +1378,27 @@ void Com_Meminfo_f( void ) {
 	Com_Printf( "%8i bytes total hunk\n", s_hunkTotal );
 	Com_Printf( "%8i bytes total zone\n", s_zoneTotal );
 	Com_Printf( "\n" );
-	Com_Printf( "%8i low mark\n", hunk_low.mark );
-	Com_Printf( "%8i low permanent\n", hunk_low.permanent );
-	if ( hunk_low.temp != hunk_low.permanent ) {
-		Com_Printf( "%8i low temp\n", hunk_low.temp );
+	Com_Printf( "%8i low mark\n", s_hunk_low.mark );
+	Com_Printf( "%8i low permanent\n", s_hunk_low.permanent );
+	if ( s_hunk_low.temp != s_hunk_low.permanent ) {
+		Com_Printf( "%8i low temp\n", s_hunk_low.temp );
 	}
-	Com_Printf( "%8i low tempHighwater\n", hunk_low.tempHighwater );
+	Com_Printf( "%8i low tempHighwater\n", s_hunk_low.tempHighwater );
 	Com_Printf( "\n" );
-	Com_Printf( "%8i high mark\n", hunk_high.mark );
-	Com_Printf( "%8i high permanent\n", hunk_high.permanent );
-	if ( hunk_high.temp != hunk_high.permanent ) {
-		Com_Printf( "%8i high temp\n", hunk_high.temp );
+	Com_Printf( "%8i high mark\n", s_hunk_high.mark );
+	Com_Printf( "%8i high permanent\n", s_hunk_high.permanent );
+	if ( s_hunk_high.temp != s_hunk_high.permanent ) {
+		Com_Printf( "%8i high temp\n", s_hunk_high.temp );
 	}
-	Com_Printf( "%8i high tempHighwater\n", hunk_high.tempHighwater );
+	Com_Printf( "%8i high tempHighwater\n", s_hunk_high.tempHighwater );
 	Com_Printf( "\n" );
-	Com_Printf( "%8i total hunk in use\n", hunk_low.permanent + hunk_high.permanent );
+	Com_Printf( "%8i total hunk in use\n", s_hunk_low.permanent + s_hunk_high.permanent );
 	unused = 0;
-	if ( hunk_low.tempHighwater > hunk_low.permanent ) {
-		unused += hunk_low.tempHighwater - hunk_low.permanent;
+	if ( s_hunk_low.tempHighwater > s_hunk_low.permanent ) {
+		unused += s_hunk_low.tempHighwater - s_hunk_low.permanent;
 	}
-	if ( hunk_high.tempHighwater > hunk_high.permanent ) {
-		unused += hunk_high.tempHighwater - hunk_high.permanent;
+	if ( s_hunk_high.tempHighwater > s_hunk_high.permanent ) {
+		unused += s_hunk_high.tempHighwater - s_hunk_high.permanent;
 	}
 	Com_Printf( "%8i unused highwater\n", unused );
 	Com_Printf( "\n" );
@@ -1425,13 +1428,13 @@ void Com_TouchMemory( void ) {
 
 	sum = 0;
 
-	j = hunk_low.permanent >> 2;
+	j = s_hunk_low.permanent >> 2;
 	for ( i = 0 ; i < j ; i+=64 ) {			// only need to touch each page
 		sum += ((int *)s_hunkData)[i];
 	}
 
-	i = ( s_hunkTotal - hunk_high.permanent ) >> 2;
-	j = hunk_high.permanent >> 2;
+	i = ( s_hunkTotal - s_hunk_high.permanent ) >> 2;
+	j = s_hunk_high.permanent >> 2;
 	for (  ; i < j ; i+=64 ) {			// only need to touch each page
 		sum += ((int *)s_hunkData)[i];
 	}
@@ -1497,18 +1500,22 @@ void Com_InitZoneMemory( void ) {
 Hunk_Log
 =================
 */
-void Hunk_Log( void) {
-	hunkblock_t	*block;
+void
+Hunk_Log(void)
+{
+	hunkblock_t* block;
 	char		buf[4096];
 	int size, numBlocks;
 
-	if (!logfile || !FS_Initialized())
+	if (!logfile || !FS_Initialized()) {
 		return;
+	}
+
 	size = 0;
 	numBlocks = 0;
 	Com_sprintf(buf, sizeof(buf), "\r\n================\r\nHunk log\r\n================\r\n");
 	FS_Write(buf, Q_strlen(buf), logfile);
-	for (block = hunkblocks ; block; block = block->next) {
+	for (block = s_hunkblocks; block; block = block->next) {
 #ifdef HUNK_DEBUG
 		Com_sprintf(buf, sizeof(buf), "size = %8d: %s, line: %d (%s)\r\n", block->size, block->file, block->line, block->label);
 		FS_Write(buf, Q_strlen(buf), logfile);
@@ -1527,26 +1534,32 @@ void Hunk_Log( void) {
 Hunk_SmallLog
 =================
 */
-void Hunk_SmallLog( void) {
-	hunkblock_t	*block, *block2;
+void
+Hunk_SmallLog(void)
+{
+	hunkblock_t* block, * block2;
 	char		buf[4096];
 	int size, locsize, numBlocks;
 
-	if (!logfile || !FS_Initialized())
+	if (!logfile || !FS_Initialized()) {
 		return;
-	for (block = hunkblocks ; block; block = block->next) {
+	}
+	for (block = s_hunkblocks; block; block = block->next)
+	{
 		block->printed = qfalse;
 	}
 	size = 0;
 	numBlocks = 0;
 	Com_sprintf(buf, sizeof(buf), "\r\n================\r\nHunk Small log\r\n================\r\n");
 	FS_Write(buf, Q_strlen(buf), logfile);
-	for (block = hunkblocks; block; block = block->next) {
+	for (block = s_hunkblocks; block; block = block->next)
+	{
 		if (block->printed) {
 			continue;
 		}
 		locsize = block->size;
-		for (block2 = block->next; block2; block2 = block2->next) {
+		for (block2 = block->next; block2; block2 = block2->next)
+		{
 			if (block->line != block2->line) {
 				continue;
 			}
@@ -1558,7 +1571,8 @@ void Hunk_SmallLog( void) {
 			block2->printed = qtrue;
 		}
 #ifdef HUNK_DEBUG
-		Com_sprintf(buf, sizeof(buf), "size = %8d: %s, line: %d (%s)\r\n", locsize, block->file, block->line, block->label);
+		Com_sprintf(buf, sizeof(buf), "size = %8d: %s, line: %d (%s)\r\n",
+			locsize, block->file, block->line, block->label);
 		FS_Write(buf, Q_strlen(buf), logfile);
 #endif
 		size += block->size;
@@ -1575,56 +1589,57 @@ void Hunk_SmallLog( void) {
 Com_InitZoneMemory
 =================
 */
-void Com_InitHunkMemory( void ) {
-	cvar_t	*cv;
+static void
+Com_InitHunkMemory(void)
+{
+	cvar_t* cv;
 	int nMinAlloc;
-	char *pMsg = NULL;
+	char* pMsg = NULL;
 
 	// make sure the file system has allocated and "not" freed any temp blocks
 	// this allows the config and product id files ( journal files too ) to be loaded
 	// by the file system without redunant routines in the file system utilizing different 
 	// memory systems
 	if (FS_LoadStack() != 0) {
-		Com_Error( ERR_FATAL, "Hunk initialization failed. File system load stack not zero");
+		Com_Error(ERR_FATAL, "Hunk initialization failed. File system load stack not zero");
 	}
 
 	// allocate the stack based hunk allocator
-	cv = Cvar_Get( "com_hunkMegs", DEF_COMHUNKMEGS, CVAR_LATCH | CVAR_ARCHIVE );
+	cv = Cvar_Get("com_hunkMegs", DEF_COMHUNKMEGS, CVAR_LATCH | CVAR_ARCHIVE);
 
 	// if we are not dedicated min allocation is 56, otherwise min is 1
 	if (com_dedicated && com_dedicated->integer) {
 		nMinAlloc = MIN_DEDICATED_COMHUNKMEGS;
 		pMsg = "Minimum com_hunkMegs for a dedicated server is %i, allocating %i megs.\n";
-	}
-	else {
+	} else {
 		nMinAlloc = MIN_COMHUNKMEGS;
 		pMsg = "Minimum com_hunkMegs is %i, allocating %i megs.\n";
 	}
 
-	if ( cv->integer < nMinAlloc ) {
+	if (cv->integer < nMinAlloc) {
 		s_hunkTotal = 1024 * 1024 * nMinAlloc;
-	    Com_Printf(pMsg, nMinAlloc, s_hunkTotal / (1024 * 1024));
+		Com_Printf(pMsg, nMinAlloc, s_hunkTotal / (1024 * 1024));
 	} else {
 		s_hunkTotal = cv->integer * 1024 * 1024;
 	}
 
-
 	// bk001205 - was malloc
 	void* VoidPtr = calloc(s_hunkTotal + 31, 1);
-	if ( !VoidPtr) {
-		Com_Error( ERR_FATAL, "Hunk data failed to allocate %i megs", s_hunkTotal / (1024*1024) );
+	if (!VoidPtr) {
+		Com_Error(ERR_FATAL, "Hunk data failed to allocate %i megs",
+			s_hunkTotal / (1024 * 1024));
 	}
 	// cacheline align
 	s_hunkData = (byte*)(((intptr_t)VoidPtr + 31) & ~31);
 	Hunk_Clear();
 
-	Cmd_AddCommand( "meminfo", Com_Meminfo_f );
+	Cmd_AddCommand("meminfo", Com_Meminfo_f);
 #ifdef ZONE_DEBUG
-	Cmd_AddCommand( "zonelog", Z_LogHeap );
+	Cmd_AddCommand("zonelog", Z_LogHeap);
 #endif
 #ifdef HUNK_DEBUG
-	Cmd_AddCommand( "hunklog", Hunk_Log );
-	Cmd_AddCommand( "hunksmalllog", Hunk_SmallLog );
+	Cmd_AddCommand("hunklog", Hunk_Log);
+	Cmd_AddCommand("hunksmalllog", Hunk_SmallLog);
 #endif
 }
 
@@ -1633,12 +1648,13 @@ void Com_InitHunkMemory( void ) {
 Hunk_MemoryRemaining
 ====================
 */
-int	Hunk_MemoryRemaining(void)
+int
+Hunk_MemoryRemaining(void)
 {
 	int low, high, used;
 
-	low = hunk_low.permanent > hunk_low.temp ? hunk_low.permanent : hunk_low.temp;
-	high = hunk_high.permanent > hunk_high.temp ? hunk_high.permanent : hunk_high.temp;
+	low = s_hunk_low.permanent > s_hunk_low.temp ? s_hunk_low.permanent : s_hunk_low.temp;
+	high = s_hunk_high.permanent > s_hunk_high.temp ? s_hunk_high.permanent : s_hunk_high.temp;
 	used = low + high;
 	if (used > s_hunkTotal) {
 		used = s_hunkTotal;
@@ -1653,9 +1669,11 @@ Hunk_SetMark
 The server calls this after the level and game VM have been loaded
 ===================
 */
-void Hunk_SetMark( void ) {
-	hunk_low.mark = hunk_low.permanent;
-	hunk_high.mark = hunk_high.permanent;
+void
+Hunk_SetMark(void)
+{
+	s_hunk_low.mark = s_hunk_low.permanent;
+	s_hunk_high.mark = s_hunk_high.permanent;
 }
 
 /*
@@ -1665,9 +1683,11 @@ Hunk_ClearToMark
 The client calls this before starting a vid_restart or snd_restart
 =================
 */
-void Hunk_ClearToMark( void ) {
-	hunk_low.permanent = hunk_low.temp = hunk_low.mark;
-	hunk_high.permanent = hunk_high.temp = hunk_high.mark;
+void
+Hunk_ClearToMark(void)
+{
+	s_hunk_low.permanent = s_hunk_low.temp = s_hunk_low.mark;
+	s_hunk_high.permanent = s_hunk_high.temp = s_hunk_high.mark;
 }
 
 /*
@@ -1675,8 +1695,10 @@ void Hunk_ClearToMark( void ) {
 Hunk_CheckMark
 =================
 */
-qboolean Hunk_CheckMark( void ) {
-	if( hunk_low.mark || hunk_high.mark ) {
+qboolean
+Hunk_CheckMark(void)
+{
+	if (s_hunk_low.mark || s_hunk_high.mark) {
 		return qtrue;
 	}
 	return qfalse;
@@ -1693,8 +1715,9 @@ Hunk_Clear
 The server calls this before shutting down or loading a new map
 =================
 */
-void Hunk_Clear( void ) {
-
+void
+Hunk_Clear(void)
+{
 #ifndef DEDICATED
 	CL_ShutdownCGame();
 	CL_ShutdownUI();
@@ -1703,41 +1726,38 @@ void Hunk_Clear( void ) {
 #ifndef DEDICATED
 	CIN_CloseAllVideos();
 #endif
-	hunk_low.mark = 0;
-	hunk_low.permanent = 0;
-	hunk_low.temp = 0;
-	hunk_low.tempHighwater = 0;
 
-	hunk_high.mark = 0;
-	hunk_high.permanent = 0;
-	hunk_high.temp = 0;
-	hunk_high.tempHighwater = 0;
+	Com_Memset(&s_hunk_low, 0, sizeof(s_hunk_low));
+	Com_Memset(&s_hunk_high, 0, sizeof(s_hunk_high));
 
-	hunk_permanent = &hunk_low;
-	hunk_temp = &hunk_high;
+	s_hunk_permanent = &s_hunk_low;
+	s_hunk_temp = &s_hunk_high;
 
-	Com_Printf( "Hunk_Clear: reset the hunk ok\n" );
+	Com_Printf("Hunk_Clear: reset the hunk ok\n");
 	VM_Clear();
 #ifdef HUNK_DEBUG
-	hunkblocks = NULL;
+	s_hunkblocks = NULL;
 #endif
 }
 
-static void Hunk_SwapBanks( void ) {
-	hunkUsed_t	*swap;
+// Not thread safe, but it is only called when there is no temp memory in use
+static void
+Hunk_SwapBanks(void)
+{
+	hunkUsed_t* swap;
 
 	// can't swap banks if there is any temp already allocated
-	if ( hunk_temp->temp != hunk_temp->permanent ) {
+	if (s_hunk_temp->temp != s_hunk_temp->permanent) {
 		return;
 	}
 
 	// if we have a larger highwater mark on this side, start making
 	// our permanent allocations here and use the other side for temp
-	if ( hunk_temp->tempHighwater - hunk_temp->permanent >
-		hunk_permanent->tempHighwater - hunk_permanent->permanent ) {
-		swap = hunk_temp;
-		hunk_temp = hunk_permanent;
-		hunk_permanent = swap;
+	if (s_hunk_temp->tempHighwater - s_hunk_temp->permanent >
+		s_hunk_permanent->tempHighwater - s_hunk_permanent->permanent) {
+		swap = s_hunk_temp;
+		s_hunk_temp = s_hunk_permanent;
+		s_hunk_permanent = swap;
 	}
 }
 
@@ -1749,26 +1769,29 @@ Allocate permanent (until the hunk is cleared) memory
 =================
 */
 #ifdef HUNK_DEBUG
-void *Hunk_AllocDebug( int size, ha_pref preference, char *label, char *file, int line ) {
+void*
+Hunk_AllocDebug(int size, HUNK_TYPE region, char* label, char* file, int line)
+{
 #else
-void *Hunk_Alloc( int size, ha_pref preference ) {
+void*
+Hunk_Alloc(int size, HUNK_TYPE region)
+{
 #endif
-	void	*buf;
+	void* buf;
+	int AlignedSize = 0;
 
-	if ( s_hunkData == NULL)
-	{
-		Com_Error( ERR_FATAL, "Hunk_Alloc: Hunk memory system not initialized" );
+	if (s_hunkData == NULL) {
+		Com_Error(ERR_FATAL, "Hunk_Alloc: Hunk memory system not initialized");
 	}
 
 	// can't do preference if there is any temp allocated
-	if (preference == h_dontcare || hunk_temp->temp != hunk_temp->permanent) {
+	if (region != HT_DONTCARE && s_hunk_permanent != &s_hunk_low &&
+		s_hunk_temp->temp == s_hunk_temp->permanent) {
+		Hunk_SwapBanks();			// Try to swap only if safe
+	} else if (region == HT_LOW && s_hunk_permanent != &s_hunk_low) {
 		Hunk_SwapBanks();
-	} else {
-		if (preference == h_low && hunk_permanent != &hunk_low) {
-			Hunk_SwapBanks();
-		} else if (preference == h_high && hunk_permanent != &hunk_high) {
-			Hunk_SwapBanks();
-		}
+	} else if (region == HT_HIGH && s_hunk_permanent != &s_hunk_high) {
+		Hunk_SwapBanks();
 	}
 
 	if (size <= 0) {
@@ -1776,51 +1799,65 @@ void *Hunk_Alloc( int size, ha_pref preference ) {
 	}
 
 #ifdef HUNK_DEBUG
-	if (size > INT_MAX - (31 + sizeof(hunkblock_t))) {
+	// Check we can add header size
+	if (size > INT_MAX - sizeof(hunkblock_t)) {
 		Com_Error(ERR_DROP, "Hunk_Alloc: size overflow");
 	}
-	size += sizeof(hunkblock_t);
+
+	AlignedSize = size + sizeof(hunkblock_t);
 #else
-	if (size > INT_MAX - 31) {
+	AlignedSize = size;
+#endif // #ifdef HUNK_DEBUG
+
+	// Check we can align without overflow
+	if (AlignedSize > INT_MAX - 31) {
 		Com_Error(ERR_DROP, "Hunk_Alloc: size overflow");
 	}
-#endif
 
-	// round to cacheline
-	size = (size+31)&~31;
+	AlignedSize = (AlignedSize + 31) & ~31;
 
-	if ( hunk_low.temp + hunk_high.temp + size > s_hunkTotal ) {
+	if (s_hunk_permanent == &s_hunk_low) {
+		// Bounds check for low side
+		if (s_hunk_permanent->permanent + AlignedSize > s_hunkTotal - s_hunk_high.temp) {
 #ifdef HUNK_DEBUG
-		Hunk_Log();
-		Hunk_SmallLog();
+			Hunk_Log();
+			Hunk_SmallLog();
 #endif
-		Com_Error( ERR_DROP, "Hunk_Alloc failed on %i", size );
-	}
-
-	if ( hunk_permanent == &hunk_low ) {
-		buf = (void *)(s_hunkData + hunk_permanent->permanent);
-		hunk_permanent->permanent += size;
+			Com_Error(ERR_DROP, "Hunk_Alloc: low side overflow - %d + %d > %d",
+				s_hunk_permanent->permanent, AlignedSize, s_hunkTotal - s_hunk_high.temp);
+		}
+		buf = (void*)(s_hunkData + s_hunk_permanent->permanent);
+		s_hunk_permanent->permanent += AlignedSize;
 	} else {
-		hunk_permanent->permanent += size;
-		buf = (void *)(s_hunkData + s_hunkTotal - hunk_permanent->permanent );
+		// Bounds check for high side
+		if (s_hunk_permanent->permanent + AlignedSize > s_hunkTotal - s_hunk_low.temp) {
+#ifdef HUNK_DEBUG
+			Hunk_Log();
+			Hunk_SmallLog();
+#endif
+			Com_Error(ERR_DROP, "Hunk_Alloc: high side overflow - %d + %d > %d",
+				s_hunk_permanent->permanent, AlignedSize, s_hunkTotal - s_hunk_low.temp);
+		}
+		buf = (void*)(s_hunkData + s_hunkTotal - (s_hunk_permanent->permanent + AlignedSize));
+		s_hunk_permanent->permanent += AlignedSize;
 	}
 
-	hunk_permanent->temp = hunk_permanent->permanent;
+	s_hunk_permanent->temp = s_hunk_permanent->permanent;
 
-	Com_Memset( buf, 0, size );
+	Com_Memset(buf, 0, AlignedSize);
 
 #ifdef HUNK_DEBUG
 	{
-		hunkblock_t *block;
+		hunkblock_t* block;
 
-		block = (hunkblock_t *) buf;
+		block = (hunkblock_t*)buf;
 		block->size = size - sizeof(hunkblock_t);
 		block->file = file;
 		block->label = label;
 		block->line = line;
-		block->next = hunkblocks;
-		hunkblocks = block;
-		buf = ((byte *) buf) + sizeof(hunkblock_t);
+		block->next = s_hunkblocks;
+		s_hunkblocks = block;
+		buf = ((byte*)buf) + sizeof(hunkblock_t);
 	}
 #endif
 	return buf;
@@ -1835,94 +1872,145 @@ Multiple files can be loaded in temporary memory.
 When the files-in-use count reaches zero, all temp memory will be deleted
 =================
 */
-void *Hunk_AllocateTempMemory( int size ) {
-	void		*buf;
-	hunkHeader_t	*hdr;
+void*
+Hunk_AllocateTempMemory(int size)
+{
+	void* buf;
+	hunkHeader_t* hdr;
+	int AlignedSize = 0;
 
 	// return a Z_Malloc'd block if the hunk has not been initialized
 	// this allows the config and product id files ( journal files too ) to be loaded
 	// by the file system without redunant routines in the file system utilizing different 
 	// memory systems
-	if ( s_hunkData == NULL )
-	{
+	if (s_hunkData == NULL) {
 		return Z_Malloc(size);
 	}
 
 	Hunk_SwapBanks();
-	
+
 	if (size <= 0) {
 		Com_Error(ERR_DROP, "Hunk_AllocateTempMemory: invalid size %i", size);
 	}
-	if (size > INT_MAX - (3 + sizeof(hunkHeader_t))) {
-		Com_Error(ERR_DROP, "Hunk_Alloc: size overflow");
-	}
-	size = ((size + 3) & ~3) + sizeof(hunkHeader_t);
 
-	if ( hunk_temp->temp + hunk_permanent->permanent + size > s_hunkTotal ) {
-		Com_Error( ERR_DROP, "Hunk_AllocateTempMemory: failed on %i", size );
+	// Check we can add header size
+	if (size > INT_MAX - sizeof(hunkHeader_t)) {
+		Com_Error(ERR_DROP, "Hunk_AllocateTempMemory: size + header overflow");
 	}
 
-	if ( hunk_temp == &hunk_low ) {
-		buf = (void *)(s_hunkData + hunk_temp->temp);
-		hunk_temp->temp += size;
+	AlignedSize = size + sizeof(hunkHeader_t);
+
+	// Check we can align without overflow
+	if (AlignedSize > INT_MAX - 3) {
+		Com_Error(ERR_DROP, "Hunk_AllocateTempMemory: alignment would overflow");
+	}
+
+	// Round up to the next multiple of 4
+	AlignedSize = ((AlignedSize + 3) & ~3);
+
+	if (s_hunk_temp == &s_hunk_low) {
+		// Bounds check for low side
+		if (s_hunk_temp->temp + AlignedSize > s_hunkTotal - s_hunk_high.permanent) {
+			Com_Error(ERR_DROP, "Hunk_AllocateTempMemory: low side overflow - %d + %d > %d",
+				s_hunk_temp->temp, AlignedSize, s_hunkTotal - s_hunk_high.permanent);
+		}
+		buf = (void*)(s_hunkData + s_hunk_temp->temp);
+		s_hunk_temp->temp += AlignedSize;
 	} else {
-		hunk_temp->temp += size;
-		buf = (void *)(s_hunkData + s_hunkTotal - hunk_temp->temp );
+		// Bounds check for high side
+		if (s_hunk_temp->temp + AlignedSize > s_hunkTotal - s_hunk_low.permanent) {
+			Com_Error(ERR_DROP, "Hunk_AllocateTempMemory: high side overflow - %d + %d > %d",
+				s_hunk_temp->temp, AlignedSize, s_hunkTotal - s_hunk_low.permanent);
+		}
+		buf = (void*)(s_hunkData + s_hunkTotal - (s_hunk_temp->temp + AlignedSize));
+		s_hunk_temp->temp += AlignedSize;
 	}
 
-	if ( hunk_temp->temp > hunk_temp->tempHighwater ) {
-		hunk_temp->tempHighwater = hunk_temp->temp;
+	if (s_hunk_temp->temp > s_hunk_temp->tempHighwater) {
+		s_hunk_temp->tempHighwater = s_hunk_temp->temp;
 	}
 
-	hdr = (hunkHeader_t *)buf;
-	buf = (void *)(hdr+1);
+	hdr = (hunkHeader_t*)buf;
+	buf = (void*)(hdr + 1);
 
 	hdr->magic = HUNK_MAGIC;
-	hdr->size = size;
+	hdr->size = AlignedSize;
 
 	// don't bother clearing, because we are going to load a file over it
 	return buf;
 }
-
 
 /*
 ==================
 Hunk_FreeTempMemory
 ==================
 */
-void Hunk_FreeTempMemory( void *buf ) {
-	hunkHeader_t	*hdr;
+void
+Hunk_FreeTempMemory(void* buf)
+{
+	hunkHeader_t* hdr;
 
-	  // free with Z_Free if the hunk has not been initialized
-	  // this allows the config and product id files ( journal files too ) to be loaded
-	  // by the file system without redunant routines in the file system utilizing different 
-	  // memory systems
+	// free with Z_Free if the hunk has not been initialized
+	// this allows the config and product id files ( journal files too ) to be loaded
+	// by the file system without redunant routines in the file system utilizing different 
+	// memory systems
 	if (s_hunkData == NULL) {
 		Z_Free(buf);
 		return;
 	}
 
+	// buf is in hunk range
+	if ((byte*)buf < s_hunkData || (byte*)buf > s_hunkData + s_hunkTotal) {
+		Com_Error(ERR_FATAL, "Hunk_FreeTempMemory: buffer %p out of bounds [%p, %p]",
+			buf, s_hunkData, s_hunkData + s_hunkTotal);
+	}
 
-	hdr = ( (hunkHeader_t *)buf ) - 1;
-	if ( hdr->magic != HUNK_MAGIC ) {
-		Com_Error( ERR_FATAL, "Hunk_FreeTempMemory: bad magic" );
+	// buf is far enough from start for header
+	if ((byte*)buf < s_hunkData + sizeof(hunkHeader_t)) {
+		Com_Error(ERR_FATAL, "Hunk_FreeTempMemory: buffer too close to start for header");
+	}
+
+	hdr = ((hunkHeader_t*)buf) - 1;
+
+	// header is in hunk range
+	if ((byte*)hdr < s_hunkData || (byte*)hdr > s_hunkData + s_hunkTotal) {
+		Com_Error(ERR_FATAL, "Hunk_FreeTempMemory: header %p out of bounds",
+			hdr);
+	}
+
+	// Detect double-free
+	if (hdr->magic == HUNK_FREE_MAGIC) {
+		Com_Error(ERR_FATAL, "Hunk_FreeTempMemory: double-free detected at %p",
+			buf);
+	}
+
+	// Magic value is correct
+	if (hdr->magic != HUNK_MAGIC) {
+		Com_Error(ERR_FATAL, "Hunk_FreeTempMemory: bad magic %X at %p (expected %X)",
+			hdr->magic, hdr, HUNK_MAGIC);
+	}
+
+	// Size is reasonable
+	if (hdr->size <= 0 || hdr->size > s_hunkTotal) {
+		Com_Error(ERR_FATAL, "Hunk_FreeTempMemory: invalid size %d",
+			hdr->size);
 	}
 
 	hdr->magic = HUNK_FREE_MAGIC;
 
 	// this only works if the files are freed in stack order,
 	// otherwise the memory will stay around until Hunk_ClearTempMemory
-	if ( hunk_temp == &hunk_low ) {
-		if ( hdr == (void *)(s_hunkData + hunk_temp->temp - hdr->size ) ) {
-			hunk_temp->temp -= hdr->size;
+	if (s_hunk_temp == &s_hunk_low) {
+		if (hdr == (void*)(s_hunkData + s_hunk_temp->temp - hdr->size)) {
+			s_hunk_temp->temp -= hdr->size;
 		} else {
-			Com_Error(ERR_DROP, "Hunk_FreeTempMemory: not the final block\n");
+			Com_Error(ERR_DROP, "Hunk_FreeTempMemory: not the final block");
 		}
 	} else {
-		if ( hdr == (void *)(s_hunkData + s_hunkTotal - hunk_temp->temp ) ) {
-			hunk_temp->temp -= hdr->size;
+		if (hdr == (void*)(s_hunkData + s_hunkTotal - s_hunk_temp->temp)) {
+			s_hunk_temp->temp -= hdr->size;
 		} else {
-			Com_Error(ERR_DROP, "Hunk_FreeTempMemory: not the final block\n");
+			Com_Error(ERR_DROP, "Hunk_FreeTempMemory: not the final block");
 		}
 	}
 }
@@ -1937,9 +2025,11 @@ touched but unused memory on this side, have future
 permanent allocs use this side.
 =================
 */
-void Hunk_ClearTempMemory( void ) {
-	if ( s_hunkData != NULL ) {
-		hunk_temp->temp = hunk_temp->permanent;
+void
+Hunk_ClearTempMemory(void)
+{
+	if (s_hunkData != NULL) {
+		s_hunk_temp->temp = s_hunk_temp->permanent;
 	}
 }
 
@@ -1948,14 +2038,17 @@ void Hunk_ClearTempMemory( void ) {
 Hunk_Trash
 =================
 */
-void Hunk_Trash( void ) {
+void
+Hunk_Trash(void)
+{
 	int length, i, rnd;
-	char *buf, value;
+	char* buf, value;
 
-	return;
+	return;			// does nothing
 
-	if ( s_hunkData == NULL )
+	if (s_hunkData == NULL) {
 		return;
+	}
 
 #ifdef _DEBUG
 	Com_Error(ERR_DROP, "hunk trashed\n");
@@ -1965,12 +2058,12 @@ void Hunk_Trash( void ) {
 	Cvar_Set("com_jp", "1");
 	Hunk_SwapBanks();
 
-	if ( hunk_permanent == &hunk_low ) {
-		buf = (void *)(s_hunkData + hunk_permanent->permanent);
+	if (s_hunk_permanent == &s_hunk_low) {
+		buf = (void*)(s_hunkData + s_hunk_permanent->permanent);
 	} else {
-		buf = (void *)(s_hunkData + s_hunkTotal - hunk_permanent->permanent );
+		buf = (void*)(s_hunkData + s_hunkTotal - s_hunk_permanent->permanent);
 	}
-	length = hunk_permanent->permanent;
+	length = s_hunk_permanent->permanent;
 
 	if (length > 0x7FFFF) {
 		//randomly trash data within buf
@@ -1978,7 +2071,7 @@ void Hunk_Trash( void ) {
 		value = 31;
 		for (i = 0; i < 0x7FFFF; i++) {
 			value *= 109;
-			buf[rnd+i] ^= value;
+			buf[rnd + i] ^= value;
 		}
 	}
 }

@@ -281,7 +281,7 @@ VM_LoadSymbols(vm_t *vm)
 			break;
 		}
 		chars = Q_strlen(token);
-		sym = Hunk_Alloc(sizeof(*sym) + chars, h_high);
+		sym = Hunk_Alloc(sizeof(*sym) + chars, HT_HIGH);
 		*prev = sym;
 		prev = &sym->next;
 		sym->next = NULL;
@@ -553,7 +553,7 @@ VM_Create(const char *pModule, DllMain_f systemCalls, vmInterpret_t interpret)
 	dataLength = 1 << i;
 
 	// allocate zero filled space for initialized and uninitialized data
-	vm->dataBase = Hunk_Alloc(dataLength, h_high);
+	vm->dataBase = Hunk_Alloc(dataLength, HT_HIGH);
 	vm->dataMask = dataLength - 1;
 
 	// copy the intialized data
@@ -568,7 +568,7 @@ VM_Create(const char *pModule, DllMain_f systemCalls, vmInterpret_t interpret)
 
 	// allocate space for the jump targets, which will be filled in by the compile/prep functions
 	vm->instructionPointersLength = header->instructionCount * 4;
-	vm->instructionPointers = Hunk_Alloc(vm->instructionPointersLength, h_high);
+	vm->instructionPointers = Hunk_Alloc(vm->instructionPointersLength, HT_HIGH);
 
 	// copy or compile the instructions
 	vm->codeLength = header->codeLength;
