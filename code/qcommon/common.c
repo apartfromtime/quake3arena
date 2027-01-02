@@ -716,27 +716,30 @@ all big things are allocated on the hunk.
 ==============================================================================
 */
 
-#define	ZONEID	0x1d4a11
-#define MINFRAGMENT	64
+#define	ZONE_ID						0x1D4A11
+#define ZONE_MIN_FRAGMENT			64
 
-typedef struct zonedebug_s {
+typedef struct zonedebug_s
+{
 	char *label;
 	char *file;
 	int line;
 	int allocSize;
 } zonedebug_t;
 
-typedef struct memblock_s {
+typedef struct memblock_s
+{
 	int		size;           // including the header and possibly tiny fragments
 	int     tag;            // a tag of 0 is a free block
 	struct memblock_s       *next, *prev;
-	int     id;        		// should be ZONEID
+	int     id;        		// should be ZONE_ID
 #ifdef ZONE_DEBUG
 	zonedebug_t d;
 #endif
 } memblock_t;
 
-typedef struct {
+typedef struct
+{
 	int		size;			// total bytes malloced, including header
 	int		used;			// total bytes used
 	memblock_t	blocklist;	// start / end cap for linked list
@@ -744,10 +747,10 @@ typedef struct {
 } memzone_t;
 
 // main zone for all "dynamic" memory allocation
-memzone_t	*mainzone;
+static memzone_t* s_mainzone;
 // we also have a small zone for small allocations that would only
 // fragment the main zone (think of cvar and cmd strings)
-memzone_t	*smallzone;
+static memzone_t* s_smallzone;
 
 void Z_CheckHeap( void );
 
@@ -756,23 +759,24 @@ void Z_CheckHeap( void );
 Z_ClearZone
 ========================
 */
-void Z_ClearZone( memzone_t *zone, int size ) {
-	memblock_t	*block;
-	
-	// set the entire zone to one free block
+void
+Z_ClearZone(memzone_t* zone, int size)
+{
+	memblock_t* block = NULL;
 
+	// set the entire zone to one free block
 	zone->blocklist.next = zone->blocklist.prev = block =
-		(memblock_t *)( (byte *)zone + sizeof(memzone_t) );
+		(memblock_t*)((byte*)zone + sizeof(memzone_t));
 	zone->blocklist.tag = 1;	// in use block
 	zone->blocklist.id = 0;
 	zone->blocklist.size = 0;
 	zone->rover = block;
 	zone->size = size;
 	zone->used = 0;
-	
+
 	block->prev = block->next = &zone->blocklist;
 	block->tag = 0;			// free block
-	block->id = ZONEID;
+	block->id = ZONE_ID;
 	block->size = size - sizeof(memzone_t);
 }
 
@@ -781,7 +785,9 @@ void Z_ClearZone( memzone_t *zone, int size ) {
 Z_AvailableZoneMemory
 ========================
 */
-int Z_AvailableZoneMemory( memzone_t *zone ) {
+int
+Z_AvailableZoneMemory(memzone_t* zone)
+{
 	return zone->size - zone->used;
 }
 
@@ -790,8 +796,10 @@ int Z_AvailableZoneMemory( memzone_t *zone ) {
 Z_AvailableMemory
 ========================
 */
-int Z_AvailableMemory( void ) {
-	return Z_AvailableZoneMemory( mainzone );
+int
+Z_AvailableMemory(void)
+{
+	return Z_AvailableZoneMemory(s_mainzone);
 }
 
 /*
@@ -799,45 +807,62 @@ int Z_AvailableMemory( void ) {
 Z_Free
 ========================
 */
-void Z_Free( void *ptr ) {
-	memblock_t	*block, *other;
-	memzone_t *zone;
-	
+void
+Z_Free(void* ptr)
+{
+	memblock_t* block = NULL, *other = NULL;
+	memzone_t* zone = NULL;
+
 	if (!ptr) {
-		Com_Error( ERR_DROP, "Z_Free: NULL pointer" );
+		Com_Error(ERR_DROP, "Z_Free: NULL pointer");
 	}
 
-	block = (memblock_t *) ( (byte *)ptr - sizeof(memblock_t));
-	if (block->id != ZONEID) {
-		Com_Error( ERR_FATAL, "Z_Free: freed a pointer without ZONEID" );
+	block = (memblock_t*)((byte*)ptr - sizeof(memblock_t));
+
+	if (block->size < sizeof(memblock_t) + 4) {
+		Com_Error(ERR_FATAL, "Z_Free: corrupted block size %i (minimum %i)",
+			block->size, sizeof(memblock_t) + 4);
 	}
-	if (block->tag == 0) {
-		Com_Error( ERR_FATAL, "Z_Free: freed a freed pointer" );
+
+	if (block->id != ZONE_ID) {
+		Com_Error(ERR_FATAL, "Z_Free: freed a pointer without ZONE_ID");
 	}
+
+	if (!block->tag) {
+		Com_Error(ERR_FATAL, "Z_Free: freed a freed pointer");
+	}
+
+	if (block->tag == TAG_SMALL && !s_smallzone) {
+		Com_Error(ERR_FATAL, "Z_Free: small zone not initialized");
+	}
+
+	if (block->tag != TAG_SMALL && !s_mainzone) {
+		Com_Error(ERR_FATAL, "Z_Free: main zone not initialized");
+	}
+
 	// if static memory
 	if (block->tag == TAG_STATIC) {
 		return;
 	}
 
 	// check the memory trash tester
-	if ( *(int *)((byte *)block + block->size - 4 ) != ZONEID ) {
-		Com_Error( ERR_FATAL, "Z_Free: memory block wrote past end" );
+	if (*(int*)((byte*)block + block->size - 4) != ZONE_ID) {
+		Com_Error(ERR_FATAL, "Z_Free: memory block wrote past end");
 	}
 
 	if (block->tag == TAG_SMALL) {
-		zone = smallzone;
-	}
-	else {
-		zone = mainzone;
+		zone = s_smallzone;
+	} else {
+		zone = s_mainzone;
 	}
 
 	zone->used -= block->size;
 	// set the block to something that should cause problems
 	// if it is referenced...
-	Com_Memset( ptr, 0xaa, block->size - sizeof( *block ) );
+	Com_Memset(ptr, 0xAA, block->size - sizeof(*block));
 
 	block->tag = 0;		// mark as free
-	
+
 	other = block->prev;
 	if (!other->tag) {
 		// merge with previous free block
@@ -853,7 +878,7 @@ void Z_Free( void *ptr ) {
 	zone->rover = block;
 
 	other = block->next;
-	if ( !other->tag ) {
+	if (!other->tag) {
 		// merge the next free block onto the end
 		block->size += other->size;
 		block->next = other->next;
@@ -864,34 +889,48 @@ void Z_Free( void *ptr ) {
 	}
 }
 
-
 /*
 ================
 Z_FreeTags
 ================
 */
-void Z_FreeTags( int tag ) {
-	int			count;
-	memzone_t	*zone;
+void
+Z_FreeTags(int tag)
+{
+	int count = 0;
+	memzone_t* zone = NULL;
+	memblock_t* next = NULL;
 
-	if ( tag == TAG_SMALL ) {
-		zone = smallzone;
+	if (!tag) {
+		Com_Error(ERR_FATAL, "Z_FreeTags: tried to use a 0 tag");
 	}
-	else {
-		zone = mainzone;
+
+	if (tag == TAG_SMALL && !s_smallzone) {
+		Com_Error(ERR_DROP, "Z_FreeTags: small zone not initialized");
+	}
+
+	if (tag != TAG_SMALL && !s_mainzone) {
+		Com_Error(ERR_DROP, "Z_FreeTags: main zone not initialized");
+	}
+
+	if (tag == TAG_SMALL) {
+		zone = s_smallzone;
+	} else {
+		zone = s_mainzone;
 	}
 	count = 0;
-	// use the rover as our pointer, because
-	// Z_Free automatically adjusts it
+	// use the rover as our pointer, because Z_Free automatically adjusts it
 	zone->rover = zone->blocklist.next;
 	do {
-		if ( zone->rover->tag == tag ) {
+		if (zone->rover->tag == tag) {
 			count++;
-			Z_Free( (void *)(zone->rover + 1) );
+			next = zone->rover->next;			// Save next before free
+			Z_Free((void*)(zone->rover + 1));
+			zone->rover = next;
 			continue;
 		}
 		zone->rover = zone->rover->next;
-	} while ( zone->rover != &zone->blocklist );
+	} while (zone->rover != &zone->blocklist);
 }
 
 
@@ -901,45 +940,58 @@ Z_TagMalloc
 ================
 */
 #ifdef ZONE_DEBUG
-void *Z_TagMallocDebug( int size, int tag, char *label, char *file, int line ) {
+void*
+Z_TagMallocDebug(int size, int tag, char* label, char* file, int line)
+{
 #else
-void *Z_TagMalloc( int size, int tag ) {
+void*
+Z_TagMalloc(int size, int tag)
+{
 #endif
-	int		extra, allocSize;
-	memblock_t	*start, *rover, *mem, *base;
-	memzone_t *zone;
+	int extra = 0, allocSize = 0;
+	memblock_t* start = NULL, *rover = NULL, *mem = NULL, *base  = NULL;
+	memzone_t* zone = NULL;
 
 	if (!tag) {
-		Com_Error( ERR_FATAL, "Z_TagMalloc: tried to use a 0 tag" );
+		Com_Error(ERR_FATAL, "Z_TagMalloc: tried to use a 0 tag");
 	}
 
-	if ( tag == TAG_SMALL ) {
-		zone = smallzone;
+	if (tag == TAG_SMALL && !s_smallzone) {
+		Com_Error(ERR_DROP, "Z_TagMalloc: small zone not initialized");
 	}
-	else {
-		zone = mainzone;
+
+	if (tag != TAG_SMALL && !s_mainzone) {
+		Com_Error(ERR_DROP, "Z_TagMalloc: main zone not initialized");
+	}
+
+	if (size <= 0 || size > INT_MAX - sizeof(memblock_t) - 4) {
+		Com_Error(ERR_FATAL, "Z_TagMalloc: invalid size %i", size);
+	}
+
+	if (tag == TAG_SMALL) {
+		zone = s_smallzone;
+	} else {
+		zone = s_mainzone;
 	}
 
 	allocSize = size;
-	//
 	// scan through the block list looking for the first free block
 	// of sufficient size
-	//
 	size += sizeof(memblock_t);	// account for size of block header
 	size += 4;					// space for memory trash tester
 	size = (size + 3) & ~3;		// align to 32 bit boundary
-	
+
 	base = rover = zone->rover;
 	start = base->prev;
-	
+
 	do {
-		if (rover == start)	{
+		if (rover == start) {
 #ifdef ZONE_DEBUG
 			Z_LogHeap();
 #endif
 			// scaned all the way around the list
-			Com_Error( ERR_FATAL, "Z_Malloc: failed on allocation of %i bytes from the %s zone",
-								size, zone == smallzone ? "small" : "main");
+			Com_Error(ERR_FATAL, "Z_Malloc: failed on allocation of %i bytes from the %s zone",
+				size, zone == s_smallzone ? "small" : "main");
 			return NULL;
 		}
 		if (rover->tag) {
@@ -948,30 +1000,26 @@ void *Z_TagMalloc( int size, int tag ) {
 			rover = rover->next;
 		}
 	} while (base->tag || base->size < size);
-	
-	//
+
 	// found a block big enough
-	//
 	extra = base->size - size;
-	if (extra > MINFRAGMENT) {
+	if (extra > ZONE_MIN_FRAGMENT) {
 		// there will be a free fragment after the allocated block
-		mem = (memblock_t *) ((byte *)base + size );
+		mem = (memblock_t*)((byte*)base + size);
 		mem->size = extra;
 		mem->tag = 0;			// free block
 		mem->prev = base;
-		mem->id = ZONEID;
+		mem->id = ZONE_ID;
 		mem->next = base->next;
 		mem->next->prev = mem;
 		base->next = mem;
 		base->size = size;
 	}
-	
+
 	base->tag = tag;			// no longer a free block
-	
 	zone->rover = base->next;	// next allocation will start looking here
-	zone->used += base->size;	//
-	
-	base->id = ZONEID;
+	zone->used += base->size;
+	base->id = ZONE_ID;
 
 #ifdef ZONE_DEBUG
 	base->d.label = label;
@@ -981,9 +1029,9 @@ void *Z_TagMalloc( int size, int tag ) {
 #endif
 
 	// marker for memory trash testing
-	*(int *)((byte *)base + base->size - 4) = ZONEID;
+	* (int*)((byte*)base + base->size - 4) = ZONE_ID;
 
-	return (void *) ((byte *)base + sizeof(memblock_t));
+	return (void*)((byte*)base + sizeof(memblock_t));
 }
 
 /*
@@ -992,31 +1040,39 @@ Z_Malloc
 ========================
 */
 #ifdef ZONE_DEBUG
-void *Z_MallocDebug( int size, char *label, char *file, int line ) {
+void*
+Z_MallocDebug(int size, char* label, char* file, int line)
+{
 #else
-void *Z_Malloc( int size ) {
+void*
+Z_Malloc(int size)
+{
 #endif
-	void	*buf;
-	
-  //Z_CheckHeap ();	// DEBUG
+	void* buf;
+
+	//Z_CheckHeap ();	// DEBUG
 
 #ifdef ZONE_DEBUG
-	buf = Z_TagMallocDebug( size, TAG_GENERAL, label, file, line );
+	buf = Z_TagMallocDebug(size, TAG_GENERAL, label, file, line);
 #else
-	buf = Z_TagMalloc( size, TAG_GENERAL );
+	buf = Z_TagMalloc(size, TAG_GENERAL);
 #endif
-	Com_Memset( buf, 0, size );
+	Com_Memset(buf, 0, size);
 
 	return buf;
 }
 
 #ifdef ZONE_DEBUG
-void *S_MallocDebug( int size, char *label, char *file, int line ) {
-	return Z_TagMallocDebug( size, TAG_SMALL, label, file, line );
+void*
+S_MallocDebug(int size, char* label, char* file, int line)
+{
+	return Z_TagMallocDebug(size, TAG_SMALL, label, file, line);
 }
 #else
-void *S_Malloc( int size ) {
-	return Z_TagMalloc( size, TAG_SMALL );
+void*
+S_Malloc(int size)
+{
+	return Z_TagMalloc(size, TAG_SMALL);
 }
 #endif
 
@@ -1025,20 +1081,46 @@ void *S_Malloc( int size ) {
 Z_CheckHeap
 ========================
 */
-void Z_CheckHeap( void ) {
-	memblock_t	*block;
-	
-	for (block = mainzone->blocklist.next ; ; block = block->next) {
-		if (block->next == &mainzone->blocklist) {
+void
+Z_CheckHeap(void)
+{
+	memblock_t* block = NULL;
+	if (!s_mainzone || !s_smallzone) {
+		Com_Error(ERR_DROP, "Z_CheckHeap: zones not initialized");
+	}
+
+	for (block = s_mainzone->blocklist.next; ; block = block->next)
+	{
+		if (block->next == &s_mainzone->blocklist) {
 			break;			// all blocks have been hit
 		}
-		if ( (byte *)block + block->size != (byte *)block->next)
-			Com_Error( ERR_FATAL, "Z_CheckHeap: block size does not touch the next block\n" );
-		if ( block->next->prev != block) {
-			Com_Error( ERR_FATAL, "Z_CheckHeap: next block doesn't have proper back link\n" );
+		if ((byte*)block + block->size != (byte*)block->next)
+			Com_Error(ERR_FATAL,
+				"Z_CheckHeap: main zone block size does not touch the next block\n");
+		if (block->next->prev != block) {
+			Com_Error(ERR_FATAL,
+				"Z_CheckHeap: main zone next block doesn't have proper back link\n");
 		}
-		if ( !block->tag && !block->next->tag ) {
-			Com_Error( ERR_FATAL, "Z_CheckHeap: two consecutive free blocks\n" );
+		if (!block->tag && !block->next->tag) {
+			Com_Error(ERR_FATAL, "Z_CheckHeap: main zone two consecutive free blocks\n");
+		}
+	}
+
+	// Check smallzone
+	for (block = s_smallzone->blocklist.next; ; block = block->next)
+	{
+		if (block->next == &s_smallzone->blocklist) {
+			break;
+		}
+		if ((byte*)block + block->size != (byte*)block->next)
+			Com_Error(ERR_FATAL,
+				"Z_CheckHeap: small zone block size does not touch the next block\n");
+		if (block->next->prev != block) {
+			Com_Error(ERR_FATAL,
+				"Z_CheckHeap: small zone next block doesn't have proper back link\n");
+		}
+		if (!block->tag && !block->next->tag) {
+			Com_Error(ERR_FATAL, "Z_CheckHeap: small zone two consecutive free blocks\n");
 		}
 	}
 }
@@ -1048,35 +1130,40 @@ void Z_CheckHeap( void ) {
 Z_LogZoneHeap
 ========================
 */
-void Z_LogZoneHeap( memzone_t *zone, char *name ) {
+void
+Z_LogZoneHeap(memzone_t* zone, char* name)
+{
 #ifdef ZONE_DEBUG
 	char dump[32], *ptr;
 	int  i, j;
 #endif
-	memblock_t	*block;
+	memblock_t* block = NULL;
 	char		buf[4096];
 	int size, allocSize, numBlocks;
 
-	if (!logfile || !FS_Initialized())
+	if (!logfile || !FS_Initialized()) {
 		return;
+	}
 	size = allocSize = numBlocks = 0;
 	Com_sprintf(buf, sizeof(buf), "\r\n================\r\n%s log\r\n================\r\n", name);
 	FS_Write(buf, Q_strlen(buf), logfile);
-	for (block = zone->blocklist.next ; block->next != &zone->blocklist; block = block->next) {
+	for (block = zone->blocklist.next; block->next != &zone->blocklist; block = block->next)
+	{
 		if (block->tag) {
 #ifdef ZONE_DEBUG
-			ptr = ((char *) block) + sizeof(memblock_t);
+			ptr = ((char*)block) + sizeof(memblock_t);
 			j = 0;
-			for (i = 0; i < 20 && i < block->d.allocSize; i++) {
+			for (i = 0; i < 20 && i < block->d.allocSize; i++)
+			{
 				if (ptr[i] >= 32 && ptr[i] < 127) {
 					dump[j++] = ptr[i];
-				}
-				else {
+				} else {
 					dump[j++] = '_';
 				}
 			}
 			dump[j] = '\0';
-			Com_sprintf(buf, sizeof(buf), "size = %8d: %s, line: %d (%s) [%s]\r\n", block->d.allocSize, block->d.file, block->d.line, block->d.label, dump);
+			Com_sprintf(buf, sizeof(buf), "size = %8d: %s, line: %d (%s) [%s]\r\n",
+				block->d.allocSize, block->d.file, block->d.line, block->d.label, dump);
 			FS_Write(buf, Q_strlen(buf), logfile);
 			allocSize += block->d.allocSize;
 #endif
@@ -1101,31 +1188,34 @@ void Z_LogZoneHeap( memzone_t *zone, char *name ) {
 Z_LogHeap
 ========================
 */
-void Z_LogHeap( void ) {
-	Z_LogZoneHeap( mainzone, "MAIN" );
-	Z_LogZoneHeap( smallzone, "SMALL" );
+void
+Z_LogHeap(void)
+{
+	Z_LogZoneHeap(s_mainzone, "MAIN");
+	Z_LogZoneHeap(s_smallzone, "SMALL");
 }
 
 // static mem blocks to reduce a lot of small zone overhead
-typedef struct memstatic_s {
+typedef struct memstatic_s
+{
 	memblock_t b;
 	byte mem[2];
 } memstatic_t;
 
 // bk001204 - initializer brackets
 memstatic_t emptystring =
-	{ {(sizeof(memblock_t)+2 + 3) & ~3, TAG_STATIC, NULL, NULL, ZONEID}, {'\0', '\0'} };
+	{ {(sizeof(memblock_t)+2 + 3) & ~3, TAG_STATIC, NULL, NULL, ZONE_ID}, {'\0', '\0'} };
 memstatic_t numberstring[] = {
-	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONEID}, {'0', '\0'} },
-	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONEID}, {'1', '\0'} },
-	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONEID}, {'2', '\0'} },
-	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONEID}, {'3', '\0'} },
-	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONEID}, {'4', '\0'} },
-	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONEID}, {'5', '\0'} },
-	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONEID}, {'6', '\0'} },
-	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONEID}, {'7', '\0'} },
-	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONEID}, {'8', '\0'} }, 
-	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONEID}, {'9', '\0'} }
+	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONE_ID}, {'0', '\0'} },
+	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONE_ID}, {'1', '\0'} },
+	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONE_ID}, {'2', '\0'} },
+	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONE_ID}, {'3', '\0'} },
+	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONE_ID}, {'4', '\0'} },
+	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONE_ID}, {'5', '\0'} },
+	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONE_ID}, {'6', '\0'} },
+	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONE_ID}, {'7', '\0'} },
+	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONE_ID}, {'8', '\0'} }, 
+	{ {(sizeof(memstatic_t) + 3) & ~3, TAG_STATIC, NULL, NULL, ZONE_ID}, {'9', '\0'} }
 };
 
 /*
@@ -1136,19 +1226,20 @@ CopyString
 		memory from a memstatic_t might be returned
 ========================
 */
-char *CopyString( const char *in ) {
-	char	*out;
-
+char*
+CopyString(const char* in)
+{
+	char* out = NULL;
 	if (!in[0]) {
-		return ((char *)&emptystring) + sizeof(memblock_t);
-	}
-	else if (!in[1]) {
+		return ((char*)&emptystring) + sizeof(memblock_t);
+	} else if (!in[1]) {
 		if (in[0] >= '0' && in[0] <= '9') {
-			return ((char *)&numberstring[in[0]-'0']) + sizeof(memblock_t);
+			return ((char*)&numberstring[in[0] - '0']) + sizeof(memblock_t);
 		}
 	}
-	out = S_Malloc (strlen(in)+1);
-	strcpy (out, in);
+	int len = strlen(in) & 0xFFFFFFFC;			// prevent overflow
+	out = S_Malloc(len + 1);
+	strcpy(out, in);
 	return out;
 }
 
@@ -1239,7 +1330,7 @@ void Com_Meminfo_f( void ) {
 	botlibBytes = 0;
 	rendererBytes = 0;
 	zoneBlocks = 0;
-	for (block = mainzone->blocklist.next ; ; block = block->next) {
+	for (block = s_mainzone->blocklist.next ; ; block = block->next) {
 		if ( Cmd_Argc() != 1 ) {
 			Com_Printf ("block:%p    size:%7i    tag:%3i\n",
 				block, block->size, block->tag);
@@ -1254,7 +1345,7 @@ void Com_Meminfo_f( void ) {
 			}
 		}
 
-		if (block->next == &mainzone->blocklist) {
+		if (block->next == &s_mainzone->blocklist) {
 			break;			// all blocks have been hit	
 		}
 		if ( (byte *)block + block->size != (byte *)block->next) {
@@ -1270,13 +1361,13 @@ void Com_Meminfo_f( void ) {
 
 	smallZoneBytes = 0;
 	smallZoneBlocks = 0;
-	for (block = smallzone->blocklist.next ; ; block = block->next) {
+	for (block = s_smallzone->blocklist.next ; ; block = block->next) {
 		if ( block->tag ) {
 			smallZoneBytes += block->size;
 			smallZoneBlocks++;
 		}
 
-		if (block->next == &smallzone->blocklist) {
+		if (block->next == &s_smallzone->blocklist) {
 			break;			// all blocks have been hit	
 		}
 	}
@@ -1345,14 +1436,14 @@ void Com_TouchMemory( void ) {
 		sum += ((int *)s_hunkData)[i];
 	}
 
-	for (block = mainzone->blocklist.next ; ; block = block->next) {
+	for (block = s_mainzone->blocklist.next ; ; block = block->next) {
 		if ( block->tag ) {
 			j = block->size >> 2;
 			for ( i = 0 ; i < j ; i+=64 ) {				// only need to touch each page
 				sum += ((int *)block)[i];
 			}
 		}
-		if ( block->next == &mainzone->blocklist ) {
+		if ( block->next == &s_mainzone->blocklist ) {
 			break;			// all blocks have been hit	
 		}
 	}
@@ -1369,16 +1460,16 @@ void Com_TouchMemory( void ) {
 Com_InitZoneMemory
 =================
 */
-void Com_InitSmallZoneMemory( void ) {
+void Com_InitSmallZoneMemory(void)
+{
 	s_smallZoneTotal = 512 * 1024;
 	// bk001205 - was malloc
-	smallzone = calloc( s_smallZoneTotal, 1 );
-	if ( !smallzone ) {
-		Com_Error( ERR_FATAL, "Small zone data failed to allocate %1.1f megs", (float)s_smallZoneTotal / (1024*1024) );
+	s_smallzone = calloc(s_smallZoneTotal, 1);
+	if (!s_smallzone) {
+		Com_Error(ERR_FATAL, "Small zone data failed to allocate %1.1f megs",
+			(float)s_smallZoneTotal / (1024 * 1024));
 	}
-	Z_ClearZone( smallzone, s_smallZoneTotal );
-	
-	return;
+	Z_ClearZone(s_smallzone, s_smallZoneTotal);
 }
 
 void Com_InitZoneMemory( void ) {
@@ -1393,11 +1484,11 @@ void Com_InitZoneMemory( void ) {
 	}
 
 	// bk001205 - was malloc
-	mainzone = calloc( s_zoneTotal, 1 );
-	if ( !mainzone ) {
+	s_mainzone = calloc( s_zoneTotal, 1 );
+	if ( !s_mainzone ) {
 		Com_Error( ERR_FATAL, "Zone data failed to allocate %i megs", s_zoneTotal / (1024*1024) );
 	}
-	Z_ClearZone( mainzone, s_zoneTotal );
+	Z_ClearZone( s_mainzone, s_zoneTotal );
 
 }
 
